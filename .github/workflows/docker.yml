@@ -1,5 +1,11 @@
 name: Docker
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to rebuild after a failed release
+        required: true
+        type: string
   push:
     tags: ["v*.*.*"]
 
@@ -10,6 +16,8 @@ permissions:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
   image:
     strategy:
       matrix:
@@ -20,7 +28,13 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
+      - name: Validate version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -34,7 +48,7 @@ jobs:
           test "$(docker run --rm --entrypoint id jarvis:smoke -u)" = 10001
           docker run --name smoke -d -p 127.0.0.1:3100:3100 -e JARVIS_OWNER=smoke -e JARVIS_ORIGIN=https://test.invalid -e JARVIS_PROXY_IP=127.0.0.1 jarvis:smoke
           trap 'docker logs smoke; docker rm -f smoke' EXIT
-          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:3100/healthz
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:3100/healthz
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" = 403
           docker save jarvis:smoke | gzip > /tmp/image.tar.gz
       - uses: actions/upload-artifact@v4
@@ -55,9 +69,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish version and latest
+        env:
+          VERSION_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          version="${GITHUB_REF_NAME#v}"
+          version="${VERSION_TAG#v}"
           for arch in amd64 arm64; do
             docker load -i "jarvis-$arch/image.tar.gz"
             docker tag jarvis:smoke "$repo:$version-$arch"

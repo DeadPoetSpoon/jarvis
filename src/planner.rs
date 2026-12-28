@@ -628,6 +628,53 @@ mod tests {
         assert!(!t.occurs(start, date("2024-02-06").unwrap()));
     }
     #[tokio::test]
+    async fn biweekly_from_completion_and_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::open(dir.path().into(), None).await.unwrap();
+        let today = app.today();
+        let due = (today - Days::new(3)).to_string();
+        let task = Item {
+            title: "biweekly".into(),
+            kind: "weekly".into(),
+            weekdays: 127,
+            step: 2,
+            importance: 2,
+            urgency: 2,
+            start: due.clone(),
+            from_completion: true,
+            ..Default::default()
+        };
+        let Json(r) = save(State(app.clone()), Path("tasks".into()), Json(task))
+            .await
+            .unwrap();
+        let id = r["id"].as_i64().unwrap();
+        let load = || list(State(app.clone()), Query(Month { month: None }));
+        assert_eq!(load().await.unwrap().0["tasks"][0]["current"], due);
+        let apply = |action: &str| {
+            change(
+                State(app.clone()),
+                Path(id),
+                Json(Change {
+                    action: action.into(),
+                    day: Some(due.clone()),
+                    occurrence: None,
+                    position: None,
+                    done: None,
+                    quadrant: None,
+                }),
+            )
+        };
+        let _ = apply("done").await.unwrap();
+        let Json(data) = load().await.unwrap();
+        assert_eq!(
+            data["tasks"][0]["next_day"],
+            (today + Days::new(14)).to_string()
+        );
+        assert!(data["tasks"][0]["current"].is_null());
+        let _ = apply("undo").await.unwrap();
+        assert_eq!(load().await.unwrap().0["tasks"][0]["current"], due);
+    }
+    #[tokio::test]
     async fn records_and_matrix() {
         let dir = tempfile::tempdir().unwrap();
         let a = App::open(dir.path().into(), None).await.unwrap();

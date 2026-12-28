@@ -110,3 +110,31 @@ async fn budgets_isolate_months() {
     assert_eq!(state["budgets"][0]["savings"], 10000);
     assert_eq!(state["limits"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn imported_schedule_survives_confirmation_and_undo() {
+    let (_dir, app) = setup().await;
+    post(&app,"loans",json!({"title":"imported","principal":30000,"mode":"variable","rate":0,"periods":3,"start":"2024-01-01","first_day":"2024-01-31","account":1,"direction":"lent"})).await.unwrap();
+    // A one-cent difference between the source's rounding and Jarvis's calculation.
+    sqlx::query("UPDATE loan_installments SET principal=principal+CASE seq WHEN 2 THEN 1 ELSE -1 END,balance=CASE seq WHEN 2 THEN 9999 ELSE 0 END WHERE seq>1").execute(&app.pool).await.unwrap();
+    sqlx::query("INSERT INTO original_installments SELECT *,0,10000 FROM loan_installments")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let mut pay = json!({"kind":"collect","title":"repayment","amount":10000,"interest":0,"day":"2024-01-31","account":1,"loan":1,"seq":1});
+    let id = post(&app, "transactions", pay.clone()).await.unwrap();
+    let state = snapshot(&app).await;
+    assert_eq!(state["installments"][1]["principal"], 10001);
+    pay["id"] = json!(id);
+    pay["amount"] = json!(11000);
+    pay["interest"] = json!(100);
+    post(&app, "transactions", pay).await.unwrap();
+    let state = snapshot(&app).await;
+    assert_eq!(state["installments"][0]["balance"], 19100);
+    assert_eq!(state["installments"][1]["principal"], 10000);
+    assert_eq!(state["stats"][1]["income"], 100);
+    post(&app, "transactions", json!({"id":id,"action":"undo"}))
+        .await
+        .unwrap();
+    assert_eq!(snapshot(&app).await["installments"][1]["principal"], 10001);
+}
