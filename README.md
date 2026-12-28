@@ -22,7 +22,7 @@
 sh scripts/install-host.sh
 export JARVIS_OWNER='your-login@example.com'
 export JARVIS_ORIGIN='https://raspberrypi.example.ts.net:8443'
-sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.1.0
+sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.1.1
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:3100
 tailscale serve status
 ```
@@ -48,7 +48,7 @@ tailscale serve status
 {"kind":"run","args":["--restart","unless-stopped","-p","3000:3000","-v","/home/user/library:/data"],"command":[]}
 ```
 
-在宿主机确认名称、端口、卷、环境、网络、重启策略和命令后运行 `/usr/local/bin/jarvis-host register --confirm 容器名 配置文件.json`。run 的 args 为镜像名前的选项，省略 -d、--name 和镜像名。command 为镜像名后的命令。登记信息保存在 ~/.local/share/jarvis-host/。外部重建或修改 Compose 后须重新登记。仅支持单文件、单实例、使用镜像的 Compose 服务以及可复现启动配置的独立容器。自动移除、匿名卷、临时端口、有状态数据库迁移等场景请先人工评估。
+在宿主机确认名称、端口、卷、环境、网络、重启策略和命令后运行 `/usr/local/bin/jarvis-host register --confirm 容器名 配置文件.json`。run 的 args 为镜像名前的选项，省略 -d、--name 和镜像名。command 为镜像名后的命令。登记信息保存在 ~/.local/share/jarvis-host/。外部重建或修改 Compose 后须重新登记。仅支持单文件、单实例、使用镜像的 Compose 服务（即使存在 build 也固定使用 --no-build）以及可复现启动配置的独立容器。自动移除、匿名卷、临时端口、有状态数据库迁移等场景请先人工评估。
 
 「检查更新」会拉取原镜像标签并比较镜像 ID，15 分钟内确认才会重建。固定版本标签不会自动跨版本。检查不停止服务，但会改变本地标签指向。没有 HEALTHCHECK 时只验证进程持续运行 6 秒。失败时尝试恢复，Compose 回退会把本地同名标签指回原镜像。应用数据与数据库迁移需另行备份恢复。Jarvis 自身通过 deploy.sh 更新。
 

@@ -177,10 +177,10 @@ pub async fn wake(State(a): State<App>, Path(id): Path<String>) -> Api<Json<Valu
     check(!mac.is_empty(), "请先设置 MAC 地址")?;
     let mut state = a.demo.lock().await;
     check(
-        !state
+        state
             .wakes
             .get(&id)
-            .is_some_and(|t| t.elapsed().as_secs() < 10),
+            .is_none_or(|t| t.elapsed().as_secs() >= 10),
         "请稍候再试",
     )?;
     state.wakes.insert(id.clone(), Instant::now());

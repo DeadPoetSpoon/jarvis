@@ -127,7 +127,7 @@ def compose_args(cfg):
 def definition(cfg):
     rendered = docker(*compose_args(cfg), "config", "--format", "json")
     service = json.loads(rendered)["services"][cfg["service"]]
-    require(service.get("image") == cfg["image"] and not service.get("build"),
+    require(service.get("image") == cfg["image"],
             "Compose 镜像与登记配置不符")
     return hashlib.sha256(rendered.encode()).hexdigest()
 
