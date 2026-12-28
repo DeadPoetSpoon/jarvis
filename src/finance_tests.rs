@@ -138,3 +138,63 @@ async fn imported_schedule_survives_confirmation_and_undo() {
         .unwrap();
     assert_eq!(snapshot(&app).await["installments"][1]["principal"], 10001);
 }
+
+#[tokio::test]
+async fn skip_renewal_once_then_remove_subscription_without_losing_expenses() {
+    let (_dir, app) = setup().await;
+    post(&app,"subscriptions",json!({"title":"monthly","amount":750,"cycle":1,"next_day":"2024-01-31","remaining":2,"state":"active","account":1,"tags":["service"]})).await.unwrap();
+    let skip = json!({"id":1,"action":"skip","scheduled":"2024-01-31"});
+    post(&app, "subscriptions", skip.clone()).await.unwrap();
+    assert!(post(&app, "subscriptions", skip).await.is_err());
+    let state = snapshot(&app).await;
+    assert_eq!(state["subscriptions"][0]["remaining"], 1);
+    assert_eq!(state["pending"][0]["day"], "2024-02-29");
+    assert_eq!(state["transactions"], json!([]));
+    post(&app,"transactions",json!({"title":"charge","amount":750,"subscription":1,"scheduled":"2024-02-29","account":1,"kind":"expense","day":"2024-02-29"})).await.unwrap();
+    let state = snapshot(&app).await;
+    assert_eq!(state["subscriptions"][0]["next_day"], "2024-03-31");
+    assert_eq!(state["pending"], json!([]));
+    post(&app, "subscriptions", json!({"id":1,"action":"delete"}))
+        .await
+        .unwrap();
+    let state = snapshot(&app).await;
+    assert_eq!(state["tags"], json!([]));
+    assert_eq!(state["subscriptions"], json!([]));
+    assert_eq!(state["accounts"][0]["balance"], 49250);
+    assert_eq!(state["transactions"][0]["subscription"], Value::Null);
+}
+
+#[tokio::test]
+async fn loan_deletion_requires_confirmation_of_all_related_entries() {
+    let (_dir, app) = setup().await;
+    post(&app,"loans",json!({"title":"loan","direction":"borrowed","mode":"none","principal":30000,"periods":3,"account":1,"start":"2024-01-01","first_day":"2024-02-01","tags":["loan"]})).await.unwrap();
+    post(&app,"transactions",json!({"kind":"repay","amount":10001,"interest":1,"seq":1,"loan":1,"account":1,"day":"2024-02-01","title":"payment","tags":["loan"]})).await.unwrap();
+    assert!(
+        post(
+            &app,
+            "loans",
+            json!({"action":"delete","id":1,"confirm_entries":1})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        snapshot(&app).await["transactions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    post(
+        &app,
+        "loans",
+        json!({"action":"delete","id":1,"confirm_entries":2}),
+    )
+    .await
+    .unwrap();
+    let state = snapshot(&app).await;
+    for key in ["loans", "installments", "transactions", "pending", "tags"] {
+        assert_eq!(state[key], json!([]));
+    }
+    assert_eq!(state["accounts"][0]["balance"], 50000);
+}

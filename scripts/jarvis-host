@@ -67,8 +67,79 @@ def profile(name):
     return ROOT / (name + ".json")
 
 
+def sample_usage(ids):
+    """Read cgroup v2 CPU time, and resident memory when memory.current is unavailable."""
+    groups = {}
+    for cid in ids:
+        if not re.fullmatch("[0-9a-f]{64}",cid):
+            continue
+        for folder in (Path("/sys/fs/cgroup/system.slice")/f"docker-{cid}.scope",
+                       Path("/sys/fs/cgroup/docker")/cid):
+            if folder.is_dir():
+                groups[cid]=folder
+                break
+    def counters():
+        result={}
+        for cid, folder in groups.items():
+            try:
+                fields=dict(line.split() for line in (folder/"cpu.stat").read_text().splitlines())
+                result[cid]=(time.monotonic(),int(fields["usage_usec"]))
+            except (OSError,KeyError,ValueError):
+                continue
+        return result
+
+    # Prefer the delta since the previous refresh, so short bursts between polls count.
+    cache=ROOT/"cpu-samples.json"
+    before={}
+    try:
+        before=json.loads(cache.read_text())
+        now=time.monotonic()
+        before={k:v for k,v in before.items() if 0.5 <= now-v[0] <= 120}
+    except (OSError,ValueError,TypeError,IndexError):
+        pass
+    if any(cid not in before for cid in groups):
+        before=counters()
+        if before:
+            time.sleep(1)
+    after=counters()
+    if after:
+        tmp=cache.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(after))
+            tmp.replace(cache)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+    result={}
+    for cid, folder in groups.items():
+        cpu=memory=None
+        if cid in before and cid in after:
+            seconds=after[cid][0]-before[cid][0]
+            used=after[cid][1]-before[cid][1]
+            if seconds>0 and used>=0:
+                load=used/10000/seconds
+                cpu="<0.01%" if 0<load<0.01 else f"{load:.2f}%"
+        try:
+            if (folder/"memory.current").exists():
+                mib=int((folder/"memory.current").read_text())/(1024*1024)
+                memory=f"{mib:.1f} MiB"
+            else:
+                pids=(folder/"cgroup.procs").read_text().split()
+                pages=0
+                for pid in pids:
+                    try:
+                        pages+=int((Path("/proc")/pid/"statm").read_text().split()[1])
+                    except FileNotFoundError:
+                        continue
+                if pages:
+                    memory=f"{pages*os.sysconf('SC_PAGE_SIZE')/(1024*1024):.1f} MiB RSS"
+        except (OSError,ValueError,IndexError):
+            pass
+        result[cid]=(cpu,memory)
+    return result
+
+
 def containers():
-    ps = [json.loads(s) for s in docker("ps", "-a", "--format", "{{json .}}").splitlines()]
+    ps = [json.loads(s) for s in docker("ps", "-a", "--no-trunc", "--format", "{{json .}}").splitlines()]
     if not ps:
         return []
     stats = {}
@@ -78,12 +149,19 @@ def containers():
             stats[item["Name"]] = item
     except Problem:
         pass
+    missing=[p["ID"] for p in ps if p["State"]=="running" and
+             stats.get(p["Names"],{}).get("MemUsage","").split("/")[0].strip() in ("","0B","0 B")]
+    fallback=sample_usage(missing)
     out = []
     for p in ps:
         name=p["Names"]
-        out.append(dict(name=name,state=p["State"],health=p.get("HealthStatus") or
+        metrics=stats.get(name,{})
+        cpu,memory=fallback.get(p["ID"],(metrics.get("CPUPerc"),metrics.get("MemUsage")))
+        if p["ID"] in missing and p["ID"] not in fallback:
+            cpu=memory=None
+        out.append(dict(name=name,state=p["State"],health=(p.get("HealthStatus") if p.get("HealthStatus")!="none" else None) or
                         ("unhealthy" if "(unhealthy)" in p["Status"] else "healthy" if "(healthy)" in p["Status"] else None),
-                        cpu=stats.get(name, {}).get("CPUPerc"), memory=stats.get(name, {}).get("MemUsage"),
+                        cpu=cpu, memory=memory,
                         managed=json.loads(profile(name).read_text())["kind"] if NAME.fullmatch(name) and profile(name).is_file() else None))
     return out
 

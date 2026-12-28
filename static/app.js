@@ -452,9 +452,10 @@ async function handle(act, id, b) {
     case "new":
       modal(
         "新建",
-        '<div class="choices">' +
+        '<div class="choices createMenu">' +
           btn("task", icon("tasks") + "任务") +
           btn("event", icon("calendar") + "日程") +
+          btn("fbook", icon("transactions") + "记一笔") +
           "</div>",
       );
       break;

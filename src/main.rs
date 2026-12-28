@@ -50,8 +50,31 @@ impl App {
     }
 }
 
+fn healthcheck() -> Result<()> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let port = env::var("JARVIS_PORT")
+        .unwrap_or_else(|_| "3100".into())
+        .parse::<u16>()?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut socket = TcpStream::connect_timeout(&addr, Duration::from_secs(1))?;
+    socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+    write!(
+        socket,
+        "GET /healthz HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut line = String::new();
+    BufReader::new(socket).read_line(&mut line)?;
+    ensure!(line.starts_with("HTTP/1.1 200 "), "Jarvis unavailable");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("healthcheck") {
+        return healthcheck();
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

@@ -39,12 +39,14 @@ const assert = require("node:assert/strict");
       await fill("opening", "1000.50");
       await save();
     }
-    await act("fbook");
+    await act("new");
+    await click("dialog [data-do=fbook]");
     await fill("title", "午饭");
     await fill("amount", "30.15");
     await fill("tags", "家庭, 测试");
     await save();
-    await act("fbook");
+    await act("new");
+    await click("dialog [data-do=fbook]");
     await pick("kind", "transfer");
     await fill("title", "转存");
     await fill("amount", "100");
@@ -71,7 +73,17 @@ const assert = require("node:assert/strict");
     await fill("total", "3000");
     await fill("savings", "500");
     await save();
+    const month = await page.inputValue(".budgetNav input");
+    await act("fbprev");
+    assert.notEqual(await page.inputValue(".budgetNav input"), month);
+    await act("fbnext");
+    assert.equal(await page.inputValue(".budgetNav input"), month);
+    await page.fill(".budgetNav input", "2023-05");
+    assert.equal(await page.inputValue(".budgetNav input"), "2023-05");
+    await act("fbtoday");
+    assert.equal(await page.inputValue(".budgetNav input"), month);
     await nav("finance");
+    assert.equal(await page.locator("#view [data-do=fbook]").count(), 0);
     await page.waitForSelector("#trend svg");
     await page.waitForTimeout(300);
     if (process.env.CAPTURE)
@@ -120,6 +132,32 @@ const assert = require("node:assert/strict");
     }
     await act("container");
     await page.waitForSelector("dialog.drawer");
+    await act("close");
+    await click("button.mobile");
+    await nav("subscriptions");
+    await act("fdue");
+    await act("fskip");
+    await page.waitForSelector("dialog", { state: "hidden" });
+    await page.waitForFunction(
+      (d) => fin.subscriptions[0].next_day > d,
+      ledger.subscriptions[0].next_day,
+    );
+    assert.equal(
+      await page.evaluate(() => fin.transactions.length),
+      ledger.transactions.length,
+    );
+    await click('[data-do=fsub][data-id="1"]');
+    await act("fdeleteSub");
+    await page.waitForFunction(() => !fin.subscriptions.length);
+    await click("button.mobile");
+    await nav("loans");
+    await click('[data-do=floan][data-id="1"]');
+    await act("fdeleteLoan");
+    await page.waitForFunction(() => !fin.loans.length);
+    assert.equal(
+      await page.evaluate(() => fin.transactions.length),
+      ledger.transactions.length - 2,
+    );
     assert.deepEqual(failures, []);
     console.log("Finance desktop/mobile passed");
   } finally {

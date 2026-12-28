@@ -55,7 +55,12 @@ function tasks(mode) {
         : (!filters.category ||
             String(t.category ?? "none") === filters.category) &&
           (mode === "matrix"
-            ? active(t)
+            ? active(t) &&
+              (!!t.current ||
+                t.start > today ||
+                !data.history.some(
+                  (h) => h.task === t.id && h.status === "done",
+                ))
             : (!filters.tag || t.tags.includes(filters.tag)) &&
               (filters.status === "all" ||
                 (filters.status === "done"
@@ -261,7 +266,41 @@ function calendar() {
     offset = (first.getDay() + 6) % 7,
     count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const appointments = (d) => data.events.filter((e) => occursOn(e, d));
-  const onDay = (d) => data.tasks.filter((t) => t.calendar.includes(d));
+  const done = new Set(
+    data.history
+      .filter((h) => h.status === "done")
+      .map((h) => h.task + "@" + h.day),
+  );
+  const onDay = (d) =>
+    data.tasks.filter(
+      (t) =>
+        t.calendar.includes(d) &&
+        (t.current === d || !done.has(t.id + "@" + d)),
+    );
+  const completedRows = data.history
+    .filter((h) => h.day === selected && h.status === "done")
+    .map((h) => {
+      const task = titleOf(h.task);
+      const title = (h.snapshot && JSON.parse(h.snapshot).title) || task.title;
+      return (
+        '<div class="task" data-completed="' +
+        h.id +
+        '">' +
+        icon("check") +
+        '<button class="item" data-do="' +
+        (h.snapshot ? "snapshot" : "task") +
+        '" data-id="' +
+        (h.snapshot ? h.id : task.id) +
+        '"><strong>' +
+        esc(title) +
+        '</strong><span class="meta">已完成</span></button>' +
+        (task.mode === "active"
+          ? btn("undo", "撤销", h.task + "@" + h.day + "@" + h.id, "link")
+          : "") +
+        "</div>"
+      );
+    })
+    .join("");
   let html =
     '<div class="calendar">' +
     [...week].map((d) => "<small>" + d + "</small>").join("") +
@@ -319,7 +358,7 @@ function calendar() {
       "任务",
       onDay(selected)
         .map((t) => taskRow(t))
-        .join("") || empty("tasks", "没有安排任务"),
+        .join("") + completedRows || empty("tasks", "没有安排任务"),
       ib("task", "plus", "添加任务"),
     ) +
     card("clock", "日程", timeline(selected), ib("event", "plus", "添加日程")) +

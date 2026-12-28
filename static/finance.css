@@ -308,3 +308,20 @@ dialog.drawer > article {
     overflow-wrap: anywhere;
   }
 }
+
+.choices.createMenu {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.createMenu button {
+  flex-direction: column;
+  gap: 8px;
+}
+.budgetNav {
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.budgetNav input[type="month"] {
+  width: min(12rem, 47vw);
+  margin: 0;
+}

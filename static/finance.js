@@ -224,8 +224,7 @@ function worth(end) {
   return { asset, debt, net: asset - debt };
 }
 function ledgerRows(rows) {
-  if (!rows.length)
-    return empty("history", "这个范围内没有流水", "fbook", "记一笔");
+  if (!rows.length) return empty("history", "这个范围内没有流水");
   return (
     '<div class="journal">' +
     rows
@@ -441,10 +440,13 @@ function budgetView(compact = false) {
   return (
     (compact
       ? ""
-      : '<div class="row">' +
-        ib("bprev", "left", "上月") +
+      : '<div class="row budgetNav">' +
+        ib("fbprev", "left", "上月") +
+        '<input type="month" aria-label="预算月份" value="' +
         m +
-        ib("bnext", "right", "下月") +
+        '" min="1900-01" max="2199-12">' +
+        ib("fbnext", "right", "下月") +
+        btn("fbtoday", "本月", "", "link") +
         "</div>" +
         metrics(
           metric("实际支出", yuan(used)),
@@ -949,8 +951,6 @@ function financeView() {
     loans: loansView,
     subscriptions: subscriptionsView,
   };
-  view.innerHTML =
-    heading(pages[page], btn("fbook", icon("plus") + "记一笔", "", "primary")) +
-    content[page]();
+  view.innerHTML = heading(pages[page]) + content[page]();
   if (page === "finance") draw().catch(report);
 }

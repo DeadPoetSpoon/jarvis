@@ -48,6 +48,21 @@ const assert = require("node:assert/strict");
     const task = '[data-task="' + id + '"]';
     await click(task + " [data-do=done]");
     await page.waitForSelector(task, { state: "hidden" });
+    await nav("matrix");
+    await has(".matrix");
+    assert.equal(await page.locator(task).count(), 0);
+    await nav("calendar");
+    await has(".calendar");
+    assert(
+      !(await page.locator(".calendar .today").innerText()).includes(title),
+    );
+    await click(".calendar .today");
+    await has("[data-completed]");
+    assert(
+      (await page.locator("[data-completed]").first().innerText()).includes(
+        title,
+      ),
+    );
     await nav("history");
     await click('[data-do=undo][data-id^="' + id + '@"]');
     await page.waitForSelector('[data-do=undo][data-id^="' + id + '@"]', {

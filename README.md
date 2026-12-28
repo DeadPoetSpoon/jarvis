@@ -13,6 +13,12 @@
 
 ## 个人财务
 
+顶部「新建 → 记一笔」可在任意页面使用。预算页可按月切换、直接选月或返回本月。选中日历日期可查看该日已完成的任务，月历格子与四象限隐藏已完成实例。
+
+- 确认续费时选「放弃本期」会按原周期顺延，消耗一次剩余次数，不记账。
+- 在订阅或借款的编辑窗口中删除。删除订阅会保留已付流水。删除借款需确认将一起撤销的本金及还款流水笔数，余额与收支会随之重算。
+
+
 - 财务概览支持周一开始的自然周、月、年和自定义区间，按账户、类别及标签筛选。点击柱形、折线、环形、排行或消费日历查看相应流水。净资产包含所有账户和未结清本金。流水支持分页、CSV 导出及关联任务、日程。
 - 所有金额均为人民币分。转账在一笔事务中写入，两侧分录由 SQLite 视图生成。余额校准记差额。只有确认过的收入、支出及利息影响收支，借款本金不占预算。新借款会创建本金流水。
 - 月预算沿用最近一次配置，保存当月设置后独立生效。父类限额汇总子类。储蓄按当月净收支计算。预记流水、订阅及分期需手动确认，可调整实际金额和账户。
@@ -29,7 +35,7 @@
 sh scripts/install-host.sh
 export JARVIS_OWNER='your-login@example.com'
 export JARVIS_ORIGIN='https://jarvis.example.ts.net'
-sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.2.0
+sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.2.1
 sudo tailscale serve --bg --service=svc:jarvis --https=443 http://127.0.0.1:3100
 tailscale serve status
 ```
@@ -48,7 +54,7 @@ tailscale serve status
 以下命令仅用于从本机 Yuvomi 2.98.0 首次导入。将 1 换为目标管理员 ID，导入期间暂停在 Yuvomi 中录入。日常升级不要设置 YUVOMI_UID。
 
 ```sh
-image=ghcr.io/deadpoetspoon/jarvis:0.2.0
+image=ghcr.io/deadpoetspoon/jarvis:0.2.1
 JARVIS_TRIAL_ONLY=1 YUVOMI_UID=1 sh scripts/deploy.sh "$image"
 # 检查 trial-report 中的 reconciled 后再正式切换
 YUVOMI_UID=1 sh scripts/deploy.sh "$image"
@@ -59,6 +65,10 @@ YUVOMI_UID=1 sh scripts/deploy.sh "$image"
 - ~/jarvis/migration-backups 下按次保留升级检查点，含试运行副本、报告、旧镜像标识和升级前数据库。请限制目录权限、做好加密异地备份并按需清理。SQLite 文件本身未加密。手动回退时先 drain 和停机，保留当前目录，使用同一检查点的旧镜像与 old-data 或 pre-upgrade.db，首次迁移也可挂回原卷。不要让旧版直接打开新库。
 
 ## 宿主机服务
+
+容器概览优先读取 Docker 统计。若缺少内存控制器，使用 cgroup v2 的 CPU 时间差与进程常驻内存合计（MiB RSS）。CPU 数据默认取两次刷新间的平均占用，空闲时可能为零。RSS 合计可能重复计算共享页。
+
+Jarvis 镜像内置 Docker HEALTHCHECK，每 30 秒调用一次 `jarvis healthcheck`。GET /healthz 只返回 ok（200）或 unavailable（503），检查 HTTP 和 SQLite 可用性，不依赖 SSH。启动宽限 15 秒，每次超时 5 秒，连续失败 3 次标记为 unhealthy。查看状态可运行 `docker inspect -f '{{.State.Health.Status}}' jarvis`。部署脚本等待健康后再恢复发布。
 
 设备页按 Tailscale 可见范围分在线与离线展示，支持搜索和折叠，30 秒刷新一次。编辑设备填入别名和 MAC 即可开启唤醒。若 MAC 与家目录 home_mac.txt 唯一一行相同则执行 `wakeonlan -f`，否则直接发送指定 MAC。最多等待 120 秒检查上线情况。
 

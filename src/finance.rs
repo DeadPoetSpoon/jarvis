@@ -116,6 +116,7 @@ pub struct Input {
     periods: i64,
     payment: i64,
     original: String,
+    confirm_entries: Option<i64>,
 }
 fn day(s: &str) -> Api<NaiveDate> {
     let d = date(s)?;
@@ -233,6 +234,15 @@ async fn budget(c: &mut Db, v: &Input) -> Api<i64> {
 }
 async fn subscription(c: &mut Db, v: &Input) -> Api<i64> {
     let next = day(&v.next_day)?;
+    let last: Option<String> =
+        sqlx::query_scalar("SELECT max(day) FROM subscription_occurrences WHERE subscription=?")
+            .bind(v.id)
+            .fetch_one(&mut *c)
+            .await?;
+    check(
+        last.is_none_or(|day| day < v.next_day),
+        "下次续费日期必须晚于已处理的期次",
+    )?;
     if let Some(until) = &v.until_day {
         day(until)?;
     }
@@ -350,13 +360,13 @@ async fn undo(c: &mut Db, id: i64) -> Api<i64> {
             .fetch_one(&mut *c)
             .await?;
     if let Some(s) = sub {
-        let last: i64 = sqlx::query_scalar(
-            "SELECT max(entry) FROM subscription_occurrences WHERE subscription=?",
+        let last: Option<i64> = sqlx::query_scalar(
+            "SELECT entry FROM subscription_occurrences WHERE subscription=? ORDER BY day DESC LIMIT 1",
         )
         .bind(s)
         .fetch_one(&mut *c)
         .await?;
-        check(last == id, "请从最近一期开始撤销")?;
+        check(last == Some(id), "请从最近一期开始撤销")?;
         sqlx::query("UPDATE subscriptions SET next_day=?,remaining=remaining+1 WHERE id=?")
             .bind(scheduled)
             .bind(s)
@@ -387,6 +397,64 @@ async fn undo(c: &mut Db, id: i64) -> Api<i64> {
             schedule(c, l).await?;
         }
     }
+    Ok(id)
+}
+
+// A NULL entry records a deliberately skipped period without posting any money.
+async fn advance_subscription(c: &mut Db, s: i64, scheduled: &str, entry: Option<i64>) -> Api<i64> {
+    let (cycle,anchor):(u32,u32)=sqlx::query_as("SELECT cycle,anchor FROM subscriptions WHERE id=? AND state='active' AND next_day=? AND (until_day IS NULL OR next_day<=until_day) AND (remaining IS NULL OR remaining>0)").bind(s).bind(scheduled).fetch_one(&mut *c).await?;
+    let next = shift(day(scheduled)?, cycle, anchor)?;
+    sqlx::query("INSERT INTO subscription_occurrences VALUES(?,?,?)")
+        .bind(s)
+        .bind(scheduled)
+        .bind(entry)
+        .execute(&mut *c)
+        .await?;
+    sqlx::query("UPDATE subscriptions SET next_day=?,remaining=remaining-1 WHERE id=?")
+        .bind(next)
+        .bind(s)
+        .execute(&mut *c)
+        .await?;
+
+    Ok(s)
+}
+
+async fn delete_plan(c: &mut Db, resource: &str, v: &Input) -> Api<i64> {
+    let id = v.id;
+    match resource {
+        "subscriptions" => {
+            // Keep historical expenses as ordinary ledger entries.
+            sqlx::query("DELETE FROM subscription_occurrences WHERE subscription=?")
+                .bind(id)
+                .execute(&mut *c)
+                .await?;
+            sqlx::query("DELETE FROM subscriptions WHERE id=? RETURNING id")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+        }
+        "loans" => {
+            let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE loan=?")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+            check(
+                v.confirm_entries == Some(entries),
+                "关联流水已变化，请刷新后再确认删除",
+            )?;
+            sqlx::query("DELETE FROM finance_tags WHERE resource='transactions' AND target IN (SELECT id FROM transactions WHERE loan=?)").bind(id).execute(&mut *c).await?;
+            sqlx::query("DELETE FROM transactions WHERE loan=?")
+                .bind(id)
+                .execute(&mut *c)
+                .await?;
+            sqlx::query("DELETE FROM loans WHERE id=? RETURNING id")
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+        }
+        _ => return Err(Error::bad("不支持删除此类数据")),
+    }
+    save_tags(c, resource, id, &[]).await?;
     Ok(id)
 }
 
@@ -455,19 +523,7 @@ async fn book(c: &mut Db, v: &Input, today: NaiveDate) -> Api<i64> {
     if let Some(s) = sub
         && v.id == 0
     {
-        let (cycle,anchor):(u32,u32)=sqlx::query_as("SELECT cycle,anchor FROM subscriptions WHERE id=? AND state='active' AND next_day=? AND (until_day IS NULL OR next_day<=until_day) AND (remaining IS NULL OR remaining>0)").bind(s).bind(&v.scheduled).fetch_one(&mut *c).await?;
-        let next = shift(day(&v.scheduled)?, cycle, anchor)?;
-        sqlx::query("INSERT INTO subscription_occurrences VALUES(?,?,?)")
-            .bind(s)
-            .bind(&v.scheduled)
-            .bind(id)
-            .execute(&mut *c)
-            .await?;
-        sqlx::query("UPDATE subscriptions SET next_day=?,remaining=remaining-1 WHERE id=?")
-            .bind(next)
-            .bind(s)
-            .execute(&mut *c)
-            .await?;
+        advance_subscription(c, s, &v.scheduled, Some(id)).await?;
     }
     if let (Some(l), Some(n)) = (loan, seq) {
         if v.id == 0 {
@@ -492,6 +548,17 @@ pub async fn write(
 ) -> Response {
     let _lock = app.writer.lock().await;
     let mut c = app.pool.begin().await?;
+    let op = match (resource.as_str(), v.action.as_str()) {
+        ("subscriptions", "skip") => {
+            Some(advance_subscription(&mut c, v.id, &v.scheduled, None).await?)
+        }
+        ("subscriptions" | "loans", "delete") => Some(delete_plan(&mut c, &resource, &v).await?),
+        _ => None,
+    };
+    if let Some(id) = op {
+        c.commit().await?;
+        return Ok(Json(json!({"id":id})));
+    }
     if !matches!(resource.as_str(), "budgets" | "tags") && v.action != "undo" {
         check(!v.title.trim().is_empty(), "名称不能为空")?;
     }

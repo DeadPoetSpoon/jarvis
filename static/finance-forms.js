@@ -114,7 +114,8 @@ function editSubscription(x = {}) {
         field("until_day", "结束日期", x.until_day, "date"),
       ) +
       field("website", "网站", x.website) +
-      detailsFields("subscriptions", x),
+      detailsFields("subscriptions", x) +
+      (x.id ? btn("fdeleteSub", "删除订阅", x.id, "danger") : ""),
   );
 }
 function editLoan(x = {}) {
@@ -161,7 +162,8 @@ function editLoan(x = {}) {
         ),
         accountField(x.account),
       ) +
-      detailsFields("loans", x),
+      detailsFields("loans", x) +
+      (x.id ? btn("fdeleteLoan", "删除借款", x.id, "danger") : ""),
   );
 }
 function limitField(l = {}) {
@@ -267,7 +269,11 @@ function editEntry(x = {}) {
       (!recurring
         ? checkField("pending", "待确认（暂不计入余额）", x.pending)
         : "");
-  const cancel = x.id ? btn("fundo", "撤销流水", x.id, "danger") : "";
+  const cancel = x.id
+    ? btn("fundo", "撤销流水", x.id, "danger")
+    : x.subscription
+      ? btn("fskip", "放弃本期", x.subscription + "@" + x.scheduled, "danger")
+      : "";
   if (initial) modal(title, contents + cancel);
   else fform("transactions", x, title, contents + cancel);
 }
@@ -301,7 +307,8 @@ function confirmDue(id) {
       amount: i.principal + i.interest,
       interest: i.interest,
     });
-  } else
+  } else {
+    if (item.next_day !== date) throw Error("该期已处理，请刷新页面");
     editEntry({
       ...x,
       kind: "expense",
@@ -309,6 +316,7 @@ function confirmDue(id) {
       subscription: item.id,
       scheduled: item.next_day,
     });
+  }
 }
 async function submitFinance(f, v) {
   const resource = f.dataset.kind;
@@ -401,6 +409,50 @@ async function financialAction(act, id, b) {
         });
       break;
     }
+    case "fskip": {
+      const [key, scheduled] = id.split("@");
+      if (
+        !confirm(
+          "放弃 " +
+            scheduled +
+            " 这期续费？本期不记账，剩余次数扣减一次，订阅按原周期顺延。",
+        )
+      )
+        return;
+      await api("finance/subscriptions", {
+        action: "skip",
+        id: +key,
+        scheduled,
+      });
+      dialog.close();
+      await load();
+      toast("已放弃本期，未生成支出");
+      break;
+    }
+    case "fdeleteSub":
+    case "fdeleteLoan": {
+      const loan = act === "fdeleteLoan";
+      const resource = loan ? "loans" : "subscriptions";
+      const x = findFin(resource, id);
+      const count = fin.transactions.filter((t) => t.loan === x.id).length;
+      const message = loan
+        ? "删除借款「" +
+          x.title +
+          "」及分期计划？将一并撤销 " +
+          count +
+          " 笔关联流水，并重新计算账户余额和收支。此操作不可撤销。"
+        : "删除订阅「" + x.title + "」及后续提醒？已入账的支出会保留。";
+      if (!confirm(message)) return;
+      await api("finance/" + resource, {
+        action: "delete",
+        id: x.id,
+        confirm_entries: loan ? count : null,
+      });
+      dialog.close();
+      await load();
+      toast(loan ? "已删除借款及关联流水" : "已删除订阅");
+      break;
+    }
     case "fsub":
       editSubscription(findFin("subscriptions", id));
       break;
@@ -447,17 +499,24 @@ async function financialAction(act, id, b) {
       setRange("month");
       render();
       break;
+    case "fbtoday":
+      setRange("month");
+      render();
+      break;
     case "frange":
       setRange(id);
       render();
       break;
     case "fprev":
     case "fnext":
-    case "bprev":
-    case "bnext": {
+    case "fbprev":
+    case "fbnext": {
       const n = act.endsWith("prev") ? -1 : 1;
-      if (act.startsWith("b")) setRange("month", plusMonths(anchor, n));
-      else
+      if (act.startsWith("fb")) {
+        const date = plusMonths(budgetMonth() + "-01", n);
+        if (date < "1900-01-01" || date > "2199-12-01") return;
+        setRange("month", date);
+      } else
         setRange(
           range,
           range === "week"
@@ -471,6 +530,11 @@ async function financialAction(act, id, b) {
 }
 document.addEventListener("change", (e) => {
   const el = e.target;
+  if (el.matches(".budgetNav input")) {
+    if (el.value && el.validity.valid) setRange("month", el.value + "-01");
+    render();
+    return;
+  }
   if (el.dataset.ff) {
     criteria[el.dataset.ff] = el.value;
     ledgerPage = 0;

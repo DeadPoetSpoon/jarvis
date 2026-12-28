@@ -22,4 +22,5 @@ COPY static static
 USER 10001:10001
 ENV JARVIS_MODE=serve
 EXPOSE 3100
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["/usr/local/bin/jarvis", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/jarvis"]

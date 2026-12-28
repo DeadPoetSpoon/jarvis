@@ -114,6 +114,16 @@ async fn guard(
     );
     r
 }
+async fn health(State(app): State<App>) -> (StatusCode, &'static str) {
+    let probe =
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM _sqlx_migrations WHERE success=1")
+            .fetch_one(&app.pool);
+    match tokio::time::timeout(std::time::Duration::from_secs(2), probe).await {
+        Ok(Ok(n)) if n > 0 => (StatusCode::OK, "ok"),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+    }
+}
+
 pub fn router(a: App) -> Router {
     let api = Router::new()
         .route(
@@ -136,7 +146,7 @@ pub fn router(a: App) -> Router {
         .nest_service("/static", tower_http::services::ServeDir::new("static"))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(middleware::from_fn_with_state(a.clone(), guard))
-        .route("/healthz", get(|| async { "ok" }))
+        .route("/healthz", get(health))
         .with_state(a)
 }
 impl Error {
@@ -150,6 +160,15 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
+    #[tokio::test]
+    async fn health_requires_an_available_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::open(dir.path().into(), None).await.unwrap();
+        assert_eq!(health(State(app.clone())).await.0, StatusCode::OK);
+        app.pool.close().await;
+        assert_eq!(health(State(app)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     #[tokio::test]
     async fn protects_identity_and_writes() {
         let dir = tempfile::tempdir().unwrap();

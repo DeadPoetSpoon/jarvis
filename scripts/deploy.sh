@@ -132,6 +132,14 @@ docker run -d --name jarvis --label jarvis.self=1 --restart unless-stopped \
     --mount type=bind,src=/etc/jarvis/known_hosts,dst=/run/jarvis/known_hosts,readonly \
     --mount "type=bind,src=$data,dst=/app/data" "$image"
 ready
+# Also wait for Docker's own probe when the image supplies one.
+if [ "$(docker inspect -f '{{if .State.Health}}yes{{end}}' jarvis)" = yes ]; then
+    for i in $(seq 1 40); do
+        if [ "$(docker inspect -f '{{.State.Health.Status}}' jarvis)" = healthy ]; then break; fi
+        sleep 1
+    done
+    test "$(docker inspect -f '{{.State.Health.Status}}' jarvis)" = healthy
+fi
 for path in / /api/v1/finance/overview /api/v1/planner; do
     curl -fsS --max-time 15 -H "Host: ${JARVIS_ORIGIN#https://}" -H "Tailscale-User-Login: $JARVIS_OWNER" "http://127.0.0.1:3100$path" >/dev/null
 done
