@@ -1,4 +1,5 @@
 mod db;
+mod finance;
 mod host;
 mod planner;
 mod web;
@@ -57,6 +58,11 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|_| "jarvis=info".into()),
         )
         .init();
+    if env::args().nth(1).as_deref() == Some("migrate") {
+        let dir = PathBuf::from(env::var("JARVIS_DATA").unwrap_or_else(|_| "data".into()));
+        db::open(&dir).await?.close().await;
+        return Ok(());
+    }
     let production = match env::var("JARVIS_MODE").as_deref().unwrap_or("local") {
         "serve" => true,
         "local" => false,
@@ -105,3 +111,6 @@ async fn main() -> Result<()> {
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod finance_tests;

@@ -5,6 +5,11 @@
 <title>Jarvis · 今日</title>
 <meta name="csrf" content="{{ token }}">
 <link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/finance.css">
+<script src="/static/finance.js" defer></script>
+<script src="/static/finance-forms.js" defer></script>
+<script src="/static/planner.js" defer></script>
+<script src="/static/hardware.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -21,6 +26,7 @@
 <button class="primary" data-do="new"><i data-icon="plus"></i>新建</button></header>
 <div id="view" aria-live="polite"><article aria-busy="true">正在加载工作台</article></div>
 </main>
+<datalist id="known-tags"></datalist>
 <dialog id="dialog"><article id="panel"></article></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

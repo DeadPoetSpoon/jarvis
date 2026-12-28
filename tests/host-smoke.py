@@ -15,6 +15,16 @@ with TemporaryDirectory() as folder:
     h["ROOT"].mkdir(parents=True)
     docker = h["docker"]
     inspect = h["inspect"]
+    actions=[]
+    updates=h["dispatch"].__globals__
+    def pause(name):
+        assert inspect(name)["State"]["Running"]
+        actions.append(("drain",name))
+        return True
+    def resume(name):
+        assert inspect(name)["State"]["Running"]
+        actions.append(("advertise",name))
+    updates.update(drain=pause, advertise=resume)
     project = "jtest" + uuid4().hex[:8]
     path = Path(folder) / "compose.yml"
     image = project + ":latest"
@@ -46,6 +56,8 @@ with TemporaryDirectory() as folder:
                     assert tag==bad and "已恢复" in str(e),str(e)
                 assert inspect(name)["State"]["Running"]
                 assert inspect(name)["Image"]==docker("image","inspect","--format","{{.Id}}",good)
+                assert actions==[("drain",name),("advertise",name)]
+                actions.clear()
                 print(kind,tag,"passed",flush=True)
             if kind=="run":
                 docker("rm","-f",name)

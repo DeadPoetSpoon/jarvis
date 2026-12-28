@@ -79,6 +79,7 @@ const assert = require("node:assert/strict");
       { timeout: 12000 },
     );
     await nav("containers");
+    await act("container");
     await act("logs");
     await has("pre");
     await act("close");

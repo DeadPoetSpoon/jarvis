@@ -116,6 +116,10 @@ async fn guard(
 }
 pub fn router(a: App) -> Router {
     let api = Router::new()
+        .route(
+            "/finance/{resource}",
+            get(crate::finance::read).post(crate::finance::write),
+        )
         .route("/planner", get(planner::list))
         .route("/categories", post(planner::category))
         .route("/{resource}", post(planner::save))

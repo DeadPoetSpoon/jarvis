@@ -9,6 +9,8 @@ import re
 import subprocess
 import sys
 import time
+import shutil
+import socket
 
 ROOT = Path.home() / ".local/share/jarvis-host"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -77,20 +79,84 @@ def containers():
     except Problem:
         pass
     out = []
-    for obj in json.loads(docker("container", "inspect", *(p["ID"] for p in ps))):
-        name = obj["Name"][1:]
-        state, cfg = obj["State"], obj["Config"]
-        managed = None
-        if NAME.fullmatch(name) and not is_self(obj) and profile(name).is_file():
-            managed = json.loads(profile(name).read_text())["kind"]
-        out.append(dict(name=name, image=cfg["Image"], state=state["Status"],
-                        health=state.get("Health", {}).get("Status"), started=state["StartedAt"],
-                        project=(cfg.get("Labels") or {}).get("com.docker.compose.project"),
-                        ports=next((p["Ports"] for p in ps if p["Names"] == name), ""),
+    for p in ps:
+        name=p["Names"]
+        out.append(dict(name=name,state=p["State"],health=p.get("HealthStatus") or
+                        ("unhealthy" if "(unhealthy)" in p["Status"] else "healthy" if "(healthy)" in p["Status"] else None),
                         cpu=stats.get(name, {}).get("CPUPerc"), memory=stats.get(name, {}).get("MemUsage"),
-                        managed=managed, self=is_self(obj)))
+                        managed=json.loads(profile(name).read_text())["kind"] if NAME.fullmatch(name) and profile(name).is_file() else None))
     return out
 
+
+SERVICES={"jarvis":("svc:jarvis",3100),"fnine":("svc:fnine",3000),"yuvomi":("svc:yuvomi",4000)}
+DATA={"fnine":"fnine","yuvomi":"yuvomi/data","glance":"glance/config"}
+
+def detail(name,obj):
+    state=obj["State"]
+    return dict(image=obj["Config"]["Image"],started=state["StartedAt"],state=state["Status"],
+                health=state.get("Health",{}).get("Status"),self=is_self(obj),
+                service=SERVICES.get(name,(None,))[0],
+                network=", ".join(obj["NetworkSettings"]["Networks"]),
+                mounts=" · ".join(m["Source"]+" → "+m["Destination"] for m in obj["Mounts"]),
+                project=(obj["Config"].get("Labels") or {}).get("com.docker.compose.project"),
+                ports=", ".join((entry.get("HostIp") or "*")+":"+entry["HostPort"]+" → "+port for port,entries in (obj["HostConfig"]["PortBindings"] or {}).items() for entry in (entries or [])))
+
+def ts(*args):
+    return run("sudo","-n","tailscale",*args)
+
+def advertised(service):
+    return service in (json.loads(ts("debug","prefs")).get("AdvertiseServices") or [])
+
+def drain(name):
+    if name not in SERVICES:
+        return False
+    service,port=SERVICES[name]
+    if not advertised(service):
+        return False
+    cfg=json.loads(ts("serve","get-config","--all"))["services"]
+    require(cfg.get(service,{}).get("endpoints",{}).get("tcp:443")==f"http://127.0.0.1:{port}", "服务映射变化，请检查宿主机")
+    ts("serve","drain",service)
+    return True
+
+def advertise(name):
+    service,port=SERVICES[name]
+    for _ in range(25):
+        try:
+            with socket.create_connection(("127.0.0.1",port),timeout=1):
+                break
+        except OSError:
+            time.sleep(1)
+    else:
+        raise Problem("应用端口不通，保留暂停状态")
+    ts("serve","advertise",service)
+    require(advertised(service),"服务尚未恢复发布")
+
+def wait_ports(obj):
+    ports={v["HostPort"] for k,vs in (obj["HostConfig"]["PortBindings"] or {}).items() if k.endswith("/tcp") for v in vs or [] if v.get("HostPort","").isdigit()}
+    for port in ports:
+        for _ in range(50):
+            if not run("ss","-ltnH",f"sport = :{port}"):
+                break
+            time.sleep(.2)
+        else:
+            raise Problem("旧端口未释放")
+
+def snapshot(name,obj):
+    dest=ROOT/"backups"/(name+"-"+str(time.time_ns()))
+    dest.mkdir(parents=True)
+    shutil.copy2(profile(name), dest/"profile.json")
+    if name not in DATA:
+        return None
+    source=Path.home()/DATA[name]
+    require(not source.is_symlink() and any(m["Source"]==str(source) for m in obj["Mounts"]), "数据目录不匹配")
+    shutil.copytree(source,dest/"data",symlinks=True)
+    return source,dest
+
+def restore_data(saved):
+    if saved:
+        source,dest=saved
+        source.rename(dest/"failed")
+        (dest/"data").rename(source)
 
 def healthy(name, seconds=65):
     limit = time.monotonic() + seconds
@@ -184,15 +250,20 @@ def replace(name, cfg, old, new_id):
     else:
         require(not docker("ps", "-aq", "--filter", "name=^/"+backup+"$"), "存在未清理的旧容器")
         docker("rename", name, backup)
-    created = None
+    created = saved = None
     try:
         if compose:
+            docker("stop",name,timeout=65)
+            wait_ports(old)
+            saved=snapshot(name,old)
             compose_up(cfg)
         else:
             # Create first to compare bindings before interrupting the old service.
             created = docker("create", "--name", name, *cfg["args"], cfg["image"], *cfg.get("command", []))
             require(signature(inspect(name)) == signature(old), "挂载、端口或网络配置不一致")
             docker("stop", backup, timeout=65)
+            wait_ports(old)
+            saved=snapshot(name,old)
             docker("start", name)
         obj = inspect(name)
         require(obj["Image"] == new_id and signature(obj) == signature(old), "新容器与登记配置不一致")
@@ -201,11 +272,16 @@ def replace(name, cfg, old, new_id):
         try:
             if compose:
                 # Use the original image reference so the service remains updatable.
+                if docker("ps","-q","--filter","name=^/"+name+"$"):
+                    docker("stop",name,timeout=65)
+                wait_ports(old)
+                restore_data(saved)
                 docker("tag", tag, cfg["image"])
                 compose_up(cfg)
             else:
                 if created:
                     docker("rm", "-f", created)
+                restore_data(saved)
                 docker("rename", backup, name)
                 if not inspect(name)["State"]["Running"]:
                     docker("start", name)
@@ -243,7 +319,16 @@ def update(name, op, obj):
     candidate = pending.read_text()
     require(candidate == docker("image", "inspect", "--format", "{{.Id}}", image), "镜像已变化，请重新检查")
     pending.unlink()
-    return replace(name, cfg, obj, candidate)
+    paused=drain(name)
+    try:
+        result=replace(name,cfg,obj,candidate)
+    except Exception as failure:
+        if paused and "恢复未完成" not in str(failure) and inspect(name)["Image"]==obj["Image"] and healthy(name):
+            advertise(name)
+        raise
+    if paused:
+        advertise(name)
+    return result
 
 
 def dispatch(args):
@@ -261,20 +346,33 @@ def dispatch(args):
         else:
             run("wakeonlan", name)
         return {"message": "唤醒指令已发送"}
-    require(op in ("logs","start","stop","restart","check","update") and NAME.fullmatch(name), "不支持的操作")
+    require(op in ("detail","logs","start","stop","restart","check","update") and NAME.fullmatch(name), "不支持的操作")
     with (ROOT / ".lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as ex:
             raise Problem("已有容器操作正在执行") from ex
         obj = inspect(name)
+        if op=="detail":
+            return detail(name,obj)
         if op == "logs":
             p = subprocess.run(["docker","logs","--tail","100",name], capture_output=True, timeout=10)
             return {"text": (p.stdout+p.stderr)[-64000:].decode(errors="replace")}
         require(not is_self(obj), "Jarvis 由宿主机维护")
         if op in ("check","update"):
             return update(name, op, obj)
-        docker(op, name)
+        marker=ROOT/(name+".drained")
+        if op in ("stop","restart"):
+            if drain(name):
+                marker.touch()
+            docker("stop",name,timeout=65)
+            wait_ports(obj)
+        if op in ("start","restart"):
+            docker("start",name,timeout=65)
+            require(healthy(name),"启动失败，服务仍在暂停状态")
+            if marker.exists() and name in SERVICES:
+                advertise(name)
+                marker.unlink()
         return {"message": "操作成功"}
 
 

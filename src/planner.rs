@@ -45,6 +45,12 @@ pub struct Item {
     #[sqlx(default)]
     until: Option<String>,
     #[sqlx(default)]
+    from_completion: bool,
+    #[sqlx(default)]
+    next_day: Option<String>,
+    #[sqlx(default)]
+    yearly: bool,
+    #[sqlx(default)]
     finish: String,
     #[sqlx(default)]
     all_day: bool,
@@ -60,8 +66,8 @@ pub struct Item {
     calendar: Vec<Date>,
 }
 
-const TASKS: &str = "SELECT t.*,r.kind,r.step,r.weekdays,r.until FROM tasks t JOIN task_recurrences r ON t.id=r.task";
-fn date(s: &str) -> Api<Date> {
+const TASKS: &str = "SELECT t.*,r.kind,r.step,r.weekdays,r.until,r.from_completion,r.next_day FROM tasks t JOIN task_recurrences r ON t.id=r.task";
+pub(crate) fn date(s: &str) -> Api<Date> {
     let d = s.parse::<Date>().map_err(|_| Error::bad("日期格式错误"))?;
     check((1900..=2199).contains(&d.year()), "日期超出范围")?;
     Ok(d)
@@ -80,10 +86,16 @@ impl Item {
         if d < start || self.until.as_ref().is_some_and(|u| d.to_string() > *u) {
             return false;
         }
+        if self.from_completion {
+            return self.next_day.as_deref().unwrap_or(&self.start) == d.to_string();
+        }
         match self.kind.as_str() {
             "daily" => true,
             "workdays" => d.weekday().number_from_monday() <= 5,
-            "weekly" => self.weekdays & (1 << d.weekday().num_days_from_monday()) != 0,
+            "weekly" => {
+                ((d - start).num_days() / 7) % i64::from(self.step.max(1)) == 0
+                    && self.weekdays & (1 << d.weekday().num_days_from_monday()) != 0
+            }
             "monthly" => {
                 d.day() == start.day()
                     || (d.day() < start.day() && d.succ_opt().is_some_and(|next| next.day() == 1))
@@ -97,6 +109,14 @@ impl Item {
             return Ok(());
         }
         let start = date(&self.start)?;
+        if self.from_completion {
+            let next = date(self.next_day.as_deref().unwrap_or(&self.start))?;
+            if next<=today && self.occurs(start,next) && sqlx::query_scalar::<_,i64>("SELECT count(*) FROM task_occurrences WHERE task=? AND (status='open' OR day=?)").bind(self.id).bind(next.to_string()).fetch_one(&mut *c).await?==0{
+              reset_subs(c,self.id).await?;
+              sqlx::query("INSERT INTO task_occurrences(task,day,status) VALUES(?,?,'open')").bind(self.id).bind(next.to_string()).execute(c).await?;
+            }
+            return Ok(());
+        }
         let mut day = if let Some(s) = &self.through {
             date(s)?.succ_opt().unwrap()
         } else {
@@ -152,6 +172,8 @@ async fn reset_subs(c: &mut SqliteConnection, id: i64) -> Api<()> {
 }
 #[derive(Serialize, FromRow)]
 struct Occurrence {
+    id: i64,
+    snapshot: Option<String>,
     task: i64,
     day: String,
     status: String,
@@ -159,6 +181,12 @@ struct Occurrence {
 }
 #[derive(Deserialize, Serialize, FromRow)]
 pub struct Category {
+    #[serde(default)]
+    parent: Option<i64>,
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    icon: String,
     #[serde(default)]
     id: i64,
     name: String,
@@ -220,12 +248,25 @@ pub async fn list(State(a): State<App>, Query(q): Query<Month>) -> Api<Json<Valu
     )
     .fetch_all(&mut *c)
     .await?;
+    let tags = sqlx::query_scalar::<_, String>("SELECT name FROM tags ORDER BY name")
+        .fetch_all(&mut *c)
+        .await?;
+    for h in &history {
+        let d = date(&h.day)?;
+        if d.year() == first.year()
+            && d.month() == first.month()
+            && let Some(t) = tasks.iter_mut().find(|t| t.id == h.task)
+            && !t.calendar.contains(&d)
+        {
+            t.calendar.push(d);
+        }
+    }
     let categories = sqlx::query_as::<_, Category>("SELECT * FROM categories ORDER BY position,id")
         .fetch_all(&mut *c)
         .await?;
     c.commit().await?;
     Ok(Json(
-        json!({"tasks":tasks,"events":events,"history":history,"categories":categories,"now":now.format("%Y-%m-%dT%H:%M").to_string(),"timezone":a.tz.to_string()}),
+        json!({"tags":tags,"tasks":tasks,"events":events,"history":history,"categories":categories,"now":now.format("%Y-%m-%dT%H:%M").to_string(),"timezone":a.tz.to_string()}),
     ))
 }
 
@@ -300,20 +341,37 @@ pub async fn save(
         if t.kind == "once" {
             t.until = None
         }
+        if t.kind == "once" {
+            t.from_completion = false;
+        }
+        if t.kind == "weekly" {
+            check((0..=52).contains(&t.step), "周间隔无效")?;
+        }
+        let mut next_day = if t.from_completion {
+            Some(t.start.clone())
+        } else {
+            None
+        };
         let id = if t.id == 0 {
             sqlx::query("INSERT INTO tasks(title,notes,category,start,due,importance,urgency) VALUES(?,?,?,?,?,?,?)").bind(title).bind(&t.notes).bind(t.category).bind(&t.start).bind(&t.due).bind(t.importance).bind(t.urgency).execute(&mut *c).await?.last_insert_rowid()
         } else {
             let mut old = get_task(&mut c, t.id).await?;
             old.sync(&mut c, today).await?;
-            if (old.start, old.kind, old.step, old.weekdays, old.until)
-                != (
-                    t.start.clone(),
-                    t.kind.clone(),
-                    t.step,
-                    t.weekdays,
-                    t.until.clone(),
-                )
-            {
+            if (
+                old.start,
+                old.kind,
+                old.step,
+                old.weekdays,
+                old.until,
+                old.from_completion,
+            ) != (
+                t.start.clone(),
+                t.kind.clone(),
+                t.step,
+                t.weekdays,
+                t.until.clone(),
+                t.from_completion,
+            ) {
                 sqlx::query("DELETE FROM task_occurrences WHERE task=? AND status='open'")
                     .bind(t.id)
                     .execute(&mut *c)
@@ -322,16 +380,20 @@ pub async fn save(
                     .bind(t.id)
                     .execute(&mut *c)
                     .await?;
+            } else {
+                next_day = old.next_day;
             }
             sqlx::query("UPDATE tasks SET title=?,notes=?,category=?,start=?,due=?,importance=?,urgency=? WHERE id=?").bind(title).bind(&t.notes).bind(t.category).bind(&t.start).bind(&t.due).bind(t.importance).bind(t.urgency).bind(t.id).execute(&mut *c).await?;
             t.id
         };
-        sqlx::query("INSERT OR REPLACE INTO task_recurrences VALUES(?,?,?,?,?)")
+        sqlx::query("INSERT OR REPLACE INTO task_recurrences VALUES(?,?,?,?,?,?,?)")
             .bind(id)
             .bind(&t.kind)
             .bind(t.step)
             .bind(t.weekdays)
             .bind(&t.until)
+            .bind(t.from_completion)
+            .bind(next_day)
             .execute(&mut *c)
             .await?;
         sqlx::query("DELETE FROM subtasks WHERE task=?")
@@ -357,19 +419,19 @@ pub async fn save(
         )?;
         if t.id == 0 {
             sqlx::query(
-                "INSERT INTO events(title,notes,category,start,finish,all_day) VALUES(?,?,?,?,?,?)",
+                "INSERT INTO events(title,notes,category,start,finish,all_day,yearly) VALUES(?,?,?,?,?,?,?)",
             )
             .bind(title)
             .bind(&t.notes)
             .bind(t.category)
             .bind(&t.start)
             .bind(&t.finish)
-            .bind(t.all_day)
+            .bind(t.all_day).bind(t.yearly)
             .execute(&mut *c)
             .await?
             .last_insert_rowid()
         } else {
-            let r=sqlx::query("UPDATE events SET title=?,notes=?,category=?,start=?,finish=?,all_day=? WHERE id=?").bind(title).bind(&t.notes).bind(t.category).bind(&t.start).bind(&t.finish).bind(t.all_day).bind(t.id).execute(&mut *c).await?;
+            let r=sqlx::query("UPDATE events SET title=?,notes=?,category=?,start=?,finish=?,all_day=?,yearly=? WHERE id=?").bind(title).bind(&t.notes).bind(t.category).bind(&t.start).bind(&t.finish).bind(t.all_day).bind(t.yearly).bind(t.id).execute(&mut *c).await?;
             check(r.rows_affected() == 1, "日程已删除")?;
             t.id
         }
@@ -381,6 +443,7 @@ pub async fn save(
 
 #[derive(Deserialize)]
 pub struct Change {
+    occurrence: Option<i64>,
     action: String,
     day: Option<String>,
     quadrant: Option<u8>,
@@ -403,10 +466,10 @@ pub async fn change(
             let undo = cmd.action == "undo";
             let next = if undo {
                 if sqlx::query_scalar::<_, i64>(
-                    "SELECT count(*) FROM task_occurrences WHERE task=? AND day>?",
+                    "SELECT count(*) FROM task_occurrences WHERE task=? AND (day>? OR (day=? AND id>?))",
                 )
                 .bind(id)
-                .bind(day.to_string())
+                .bind(day.to_string()).bind(day.to_string()).bind(cmd.occurrence.unwrap_or(i64::MAX))
                 .fetch_one(&mut *c)
                 .await?
                     > 0
@@ -419,9 +482,29 @@ pub async fn change(
                 cmd.action.as_str()
             };
             check(t.mode == "active", "请先恢复任务")?;
-            let res=sqlx::query("UPDATE task_occurrences SET status=?,changed=CURRENT_TIMESTAMP WHERE task=? AND day=? AND ((? AND status IN ('done','skipped')) OR (NOT ? AND status='open'))")
-        .bind(next).bind(id).bind(day.to_string()).bind(undo).bind(undo).execute(&mut *c).await?;
+            let res=sqlx::query("UPDATE task_occurrences SET status=?,changed=CURRENT_TIMESTAMP WHERE task=? AND day=? AND id=COALESCE(?,(SELECT max(id) FROM task_occurrences WHERE task=? AND day=? AND (status='open' OR ?))) AND ((? AND status IN ('done','skipped')) OR (NOT ? AND status='open'))")
+        .bind(next).bind(id).bind(day.to_string()).bind(cmd.occurrence).bind(id).bind(day.to_string()).bind(undo).bind(undo).bind(undo).execute(&mut *c).await?;
             check(res.rows_affected() == 1, "该次任务状态已改变，请刷新")?;
+            if t.from_completion && next != "missed" {
+                let n = if undo {
+                    day
+                } else {
+                    match t.kind.as_str() {
+                        "weekly" => today + Days::new(t.step.max(1) as u64 * 7),
+                        "monthly" => today + chrono::Months::new(1),
+                        "interval" => today + Days::new(t.step as u64),
+                        "workdays" if today.weekday().number_from_monday() >= 5 => {
+                            today + Days::new(8 - today.weekday().number_from_monday() as u64)
+                        }
+                        _ => today + Days::new(1),
+                    }
+                };
+                sqlx::query("UPDATE task_recurrences SET next_day=? WHERE task=?")
+                    .bind(n.to_string())
+                    .bind(id)
+                    .execute(&mut *c)
+                    .await?;
+            }
         }
         "pause" | "archive" | "resume" => {
             let mode = match cmd.action.as_str() {
@@ -482,8 +565,22 @@ pub async fn category(State(a): State<App>, Json(cat): Json<Category>) -> Api<Js
             && cat.color[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         "类别名称或颜色错误",
     )?;
-    let id:i64=sqlx::query_scalar("INSERT INTO categories VALUES(NULLIF(?,0),?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,position=excluded.position RETURNING id")
- .bind(cat.id).bind(cat.name.trim()).bind(cat.color).bind(cat.position).fetch_one(&a.pool).await?;
+    let _guard = a.writer.lock().await;
+    if let Some(parent) = cat.parent {
+        let valid=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM categories WHERE id=? AND parent IS NULL AND NOT EXISTS(SELECT 1 FROM categories WHERE parent=?)").bind(parent).bind(cat.id).fetch_one(&a.pool).await?;
+        check(parent != cat.id && valid == 1, "仅支持两级类别")?;
+    }
+    let scope = if cat.scope.is_empty() {
+        "all"
+    } else {
+        &cat.scope
+    };
+    check(
+        matches!(scope, "all" | "finance" | "planner"),
+        "未知类别范围",
+    )?;
+    let id:i64=sqlx::query_scalar("INSERT INTO categories(id,name,color,position,parent,scope,icon) VALUES(NULLIF(?,0),?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,position=excluded.position,parent=excluded.parent,scope=excluded.scope,icon=excluded.icon RETURNING id")
+ .bind(cat.id).bind(cat.name.trim()).bind(cat.color).bind(cat.position).bind(cat.parent).bind(scope).bind(cat.icon).fetch_one(&a.pool).await?;
     Ok(Json(json!({"id":id})))
 }
 pub async fn remove(
@@ -559,6 +656,7 @@ mod tests {
                 state(),
                 Path(id),
                 Json(Change {
+                    occurrence: None,
                     action: action.into(),
                     day: Some(today.to_string()),
                     quadrant: Some(1),
@@ -591,6 +689,9 @@ mod tests {
         let Json(r) = category(
             state(),
             Json(Category {
+                parent: None,
+                scope: "all".into(),
+                icon: String::new(),
                 id: 0,
                 name: "工作".into(),
                 color: "#123456".into(),

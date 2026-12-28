@@ -36,6 +36,7 @@ impl Demo {
             "containers" => {
                 json!([{"name":"demo","image":"example/library:latest","state":state,"health":"healthy","ports":"3000:3000","cpu":"0.3%","memory":"32 MiB","managed":"compose","project":"library","started":"2026-01-01T08:00:00Z"},{"name":"jarvis","image":"jarvis:dev","state":"running","self":true,"ports":"3100:3100","memory":"15 MiB","cpu":"0.1%"}])
             }
+            "detail" => json!({"network":"bridge","mounts":"/app/data","service":"模拟服务"}),
             "wake" => {
                 self.woken = true;
                 json!({"message":"模拟唤醒指令已发送"})
@@ -87,8 +88,9 @@ impl App {
             cmd.arg(arg);
         }
         let wait = match op {
-            "update" => 600,
+            "update" => 1100,
             "check" => 240,
+            "start" | "stop" | "restart" => 240,
             _ => 30,
         };
         let out = timeout(Duration::from_secs(wait), cmd.output())
@@ -188,7 +190,7 @@ pub async fn wake(State(a): State<App>, Path(id): Path<String>) -> Api<Json<Valu
     a.operate("wake", &mac, &id).await
 }
 pub async fn containers(State(a): State<App>) -> Api<Json<Value>> {
-    let list = a.call("containers", "").await?;
+    let mut list = a.call("containers", "").await?;
     let rows = list
         .as_array()
         .ok_or_else(|| Error::host("容器数据格式错误"))?;
@@ -205,13 +207,35 @@ pub async fn containers(State(a): State<App>) -> Api<Json<Value>> {
                 .await?;
         }
     }
+    let aliases = sqlx::query_as::<_, (String, String)>("SELECT name,alias FROM container_aliases")
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
+    for r in list.as_array_mut().unwrap() {
+        if let Some((_, name)) = aliases.iter().find(|(name, _)| *name == r["name"]) {
+            r["alias"] = json!(name)
+        }
+    }
     Ok(Json(list))
 }
 pub async fn control(
     State(a): State<App>,
     Path((id, op)): Path<(String, String)>,
+    Json(v): Json<Value>,
 ) -> Api<Json<Value>> {
+    if safe(&id) && op == "alias" {
+        let name = v["alias"].as_str().unwrap_or("").trim();
+        check(name.len() <= 160, "别名过长")?;
+        sqlx::query("INSERT OR REPLACE INTO container_aliases VALUES(?,?)")
+            .bind(id)
+            .bind(name)
+            .execute(&a.pool)
+            .await?;
+        return Ok(Json(json!({"ok":true})));
+    }
+    if safe(&id) && op == "detail" {
+        return a.call("detail", &id).await.map(Json);
+    }
     check(
         safe(&id)
             && matches!(

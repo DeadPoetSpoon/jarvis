@@ -1,0 +1,310 @@
+#side {
+  padding-top: 18px;
+  padding-bottom: 12px;
+}
+#nav details {
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+}
+#nav summary {
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding: 9px 12px;
+  margin: 0;
+  letter-spacing: 0.06em;
+}
+#nav a,
+.foot button {
+  padding: 8px 15px;
+  margin: 2px 0;
+}
+.brand {
+  margin-bottom: 12px;
+}
+.foot {
+  padding-top: 10px;
+}
+.metrics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+}
+.metric {
+  padding: 17px 18px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  min-width: 0;
+}
+.metric strong {
+  display: block;
+  letter-spacing: -0.035em;
+  font-size: clamp(1.12rem, 1.5vw, 1.55rem);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.metric:first-child {
+  background: var(--soft);
+  border-color: transparent;
+}
+.metric:first-child strong {
+  color: var(--accent);
+}
+.financeFilters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.financeFilters select,
+.financeFilters input {
+  margin: 0;
+  width: auto;
+  min-width: 100px;
+  max-width: 185px;
+  flex: 1;
+  min-height: 38px;
+  padding-block: 6px;
+  font-size: 0.88rem;
+}
+.seg {
+  display: flex;
+  padding: 3px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.seg button[type="button"] {
+  font-size: 0.88rem;
+  padding: 6px 10px;
+}
+.chart {
+  height: 242px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+#heat {
+  height: 205px;
+}
+.progressRow {
+  margin-bottom: 14px;
+}
+.progressRow .row {
+  font-size: 0.88rem;
+  flex-wrap: wrap;
+}
+.progressRow progress {
+  display: block;
+  margin: 8px 0;
+  height: 8px;
+  --pico-progress-background-color: var(--edge);
+  --pico-progress-color: var(--solid);
+}
+.progressRow .over {
+  --pico-progress-color: var(--red);
+}
+.progressRow .warning {
+  --pico-progress-color: #d9a551;
+}
+.progressRow .saving {
+  --pico-progress-color: var(--green);
+}
+.scheduleLine[type="button"],
+.reminder[type="button"],
+.journal button {
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  padding: 13px 5px;
+  overflow-wrap: anywhere;
+}
+.reminder[type="button"] {
+  justify-content: flex-start;
+  background: var(--soft);
+  padding: 12px 16px;
+  color: var(--accent);
+}
+.reminder span {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.journal button + button,
+.scheduleLine + .scheduleLine {
+  border-top: 1px solid var(--edge);
+}
+.journal strong {
+  display: block;
+  font-weight: 560;
+}
+.journal small {
+  margin-top: 4px;
+}
+.positive {
+  color: var(--green);
+}
+.negative {
+  color: var(--red);
+}
+.kind {
+  font-size: 0.8rem;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.pager {
+  justify-content: center;
+  margin-top: 14px;
+}
+.loan {
+  margin: 15px 0;
+}
+.loan .metrics {
+  margin: 15px 0;
+}
+.loan details {
+  margin: 16px 0;
+}
+.scroll {
+  overflow: auto;
+  max-height: 410px;
+}
+.scroll table {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.limit label {
+  min-width: 0;
+  flex: 1;
+}
+.indent {
+  margin-left: 28px;
+}
+.deviceGroup {
+  margin: 8px 0 0;
+  border: none;
+}
+.deviceGroup summary {
+  margin-bottom: 18px;
+  font-weight: 600;
+}
+.deviceGroup .count {
+  margin-left: 12px;
+}
+.containerList .containerRow,
+.containerList button.containerRow[type="button"] {
+  display: grid;
+  grid-template-columns: 2fr 1.3fr 1fr 1.3fr 20px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 16px 10px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.containerList .containerRow:first-child {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.containerList button.containerRow:last-child {
+  border-bottom: none;
+}
+dialog.drawer {
+  padding: 0;
+  justify-content: flex-end;
+}
+dialog.drawer > article {
+  margin: 0;
+  max-height: 100dvh;
+  height: 100dvh;
+  border-radius: 0;
+  max-width: min(520px, 100vw);
+}
+.drawer .containerItem {
+  padding: 0;
+  border: none;
+  margin-bottom: 20px;
+}
+.drawer .facts {
+  grid-template-columns: 1fr;
+}
+.drawer .facts div {
+  display: grid;
+  grid-template-columns: 105px minmax(0, 1fr);
+  gap: 10px;
+}
+#searchDevices {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .metric {
+    padding: 12px;
+  }
+  .metric strong {
+    font-size: 1.04rem;
+  }
+  .seg {
+    width: 100%;
+  }
+  .seg button {
+    flex: 1;
+  }
+  .financeFilters .row {
+    width: 100%;
+  }
+  .financeFilters select,
+  .financeFilters input {
+    min-width: 40%;
+    max-width: 100%;
+  }
+  .journal button {
+    gap: 7px;
+    font-size: 0.84rem;
+  }
+  .journal .amount {
+    max-width: 36%;
+  }
+  .kind {
+    font-size: 0.75rem;
+    padding: 4px;
+  }
+  .journal small {
+    font-size: 0.76rem;
+  }
+  .containerList {
+    padding: 9px;
+  }
+  .containerList .containerRow,
+  .containerList button.containerRow[type="button"] {
+    grid-template-columns: 1.6fr 1fr 0.8fr 1.1fr 12px;
+    gap: 5px;
+    font-size: 0.8rem;
+    padding: 14px 2px;
+  }
+  .containerRow .status {
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+  dialog.drawer > article {
+    width: 100vw;
+  }
+  .loan .metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .deviceGrid article {
+    overflow-wrap: anywhere;
+  }
+}

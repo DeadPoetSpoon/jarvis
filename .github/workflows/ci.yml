@@ -34,6 +34,7 @@ jobs:
           trap 'kill "$server"' EXIT
           curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3101/healthz
           node tests/browser.cjs
+          node tests/finance.cjs
       - run: |
           docker pull alpine:3.22
           python3 tests/host-smoke.py
