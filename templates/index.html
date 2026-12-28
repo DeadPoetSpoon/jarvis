@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis · 今日</title>
+<meta name="csrf" content="{{ token }}">
+<link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<aside id="side">
+<a class="brand" href="#today"><img width="38" height="38" alt="" src="/static/mark.svg">Jarvis</a>
+<div id="nav"></div>
+<div class="foot"><button data-do="settings"><i data-icon="settings"></i>设置</button>
+<small><b></b>{% if local %}本地开发 · 模拟设备{% else %}Tailscale 私有连接{% endif %}</small></div>
+</aside>
+<div id="shade" data-do="menu"></div>
+<main>
+<header><button data-do="menu" class="mobile" aria-label="菜单"><i data-icon="menu"></i></button>
+<span id="stamp">{{ date }}</span><span class="grow"></span><button id="theme" data-do="theme" aria-label="切换明暗主题"><i data-icon="moon"></i></button>
+<button class="primary" data-do="new"><i data-icon="plus"></i>新建</button></header>
+<div id="view" aria-live="polite"><article aria-busy="true">正在加载工作台</article></div>
+</main>
+<dialog id="dialog"><article id="panel"></article></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

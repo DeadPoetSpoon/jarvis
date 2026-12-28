@@ -1,0 +1,121 @@
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1366, height: 850 },
+    });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("dialog", async (d) => {
+      if (d.type() === "alert") errors.push(d.message());
+      await d.accept();
+    });
+    const origin = process.env.TEST_URL || "http://127.0.0.1:3101";
+    const click = (s) => page.locator(s).first().click();
+    const act = (k) => click('[data-do="' + k + '"]');
+    const fill = (name, value) => page.fill('[name="' + name + '"]', value);
+    const save = async () => {
+      await click("form [type=submit]");
+      await page.waitForSelector("dialog", { state: "hidden" });
+    };
+    const nav = (k) => click('#nav a[href="#' + k + '"]');
+    const has = (s) => page.waitForSelector(s);
+    const title = "回归测试 " + Date.now();
+    await page.goto(origin);
+    await has(".hero");
+    await nav("categories");
+    await act("category");
+    await fill("name", title);
+    await save();
+    await nav("today");
+    await act("task");
+    await fill("title", title);
+    await fill("tags", "日常,测试");
+    await page.selectOption("[name=category]", { label: title });
+    await page.selectOption("[name=kind]", "daily");
+    await act("addSub");
+    await page.fill('[aria-label="子任务名称"]', "准备");
+    await save();
+    await has(".task");
+    const id = await page
+      .getByText(title, { exact: true })
+      .locator("xpath=ancestor::div[@data-task]")
+      .first()
+      .getAttribute("data-task");
+    const task = '[data-task="' + id + '"]';
+    await click(task + " [data-do=done]");
+    await page.waitForSelector(task, { state: "hidden" });
+    await nav("history");
+    await click('[data-do=undo][data-id^="' + id + '@"]');
+    await page.waitForSelector('[data-do=undo][data-id^="' + id + '@"]', {
+      state: "hidden",
+    });
+    await nav("matrix");
+    await has(task);
+    await page.dragAndDrop(task, '[data-quad="1"]');
+    await has('[data-quad="1"] ' + task);
+    await page.reload();
+    await has('[data-quad="1"] ' + task);
+    await click(task + " [data-do=actions]");
+    await click('dialog [data-do=move][data-id$="@4"]');
+    await has('[data-quad="4"] ' + task);
+    await nav("calendar");
+    await act("event");
+    await fill("title", title + " 日程");
+    await click("[name=all_day]");
+    await save();
+    await has(".event");
+    await act("next");
+    await act("prev");
+    await nav("devices");
+    await has(".deviceGrid");
+    await act("wake");
+    await page.waitForFunction(
+      () => document.body.innerText.includes("设备已上线"),
+      null,
+      { timeout: 12000 },
+    );
+    await nav("containers");
+    await act("logs");
+    await has("pre");
+    await act("close");
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const key of [
+      "today",
+      "tasks",
+      "matrix",
+      "calendar",
+      "history",
+      "devices",
+      "containers",
+      "categories",
+    ]) {
+      await click("button.mobile");
+      await nav(key);
+      await page.waitForTimeout(120);
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        key + " overflow",
+      );
+    }
+    await act("new");
+    await click("dialog [data-do=task]");
+    await has("form");
+    await act("close");
+    await act("theme");
+    assert.deepEqual(errors, []);
+    console.log(
+      "Desktop, mobile, task, matrix, calendar and device checks passed",
+    );
+  } finally {
+    await browser.close();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

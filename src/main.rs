@@ -1,74 +1,107 @@
-#![warn(clippy::all, rust_2018_idioms)]
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
+mod db;
+mod host;
+mod planner;
+mod web;
+use anyhow::{Result, ensure};
+use chrono::{NaiveDate, Utc};
+use sqlx::SqlitePool;
+use std::{
+    env,
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+    sync::Arc,
+};
+use tokio::sync::Mutex;
 
-// When server:
-
-// When compiling natively:
-#[cfg(not(target_arch = "wasm32"))]
-fn main() -> eframe::Result {
-    env_logger::init(); // Log to stderr (if you run with `RUST_LOG=debug`).
-
-    let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([400.0, 300.0])
-            .with_min_inner_size([300.0, 220.0])
-            .with_icon(
-                // NOTE: Adding an icon is optional
-                eframe::icon_data::from_png_bytes(&include_bytes!("../assets/icon-256.png")[..])
-                    .expect("Failed to load icon"),
-            ),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "jarvis",
-        native_options,
-        Box::new(|cc| Ok(Box::new(jarvis::JarvisUI::new(cc)))),
-    )
+#[derive(Clone)]
+struct App {
+    pool: SqlitePool,
+    tz: chrono_tz::Tz,
+    auth: Option<Arc<Auth>>,
+    token: String,
+    writer: Arc<Mutex<()>>,
+    demo: Arc<Mutex<host::Demo>>,
 }
 
-// When compiling to web using trunk:
-#[cfg(target_arch = "wasm32")]
-fn main() {
-    use eframe::wasm_bindgen::JsCast as _;
+struct Auth {
+    owner: String,
+    proxy: IpAddr,
+    origin: String,
+    ssh: String,
+}
 
-    // Redirect `log` message to `console.log` and friends:
-    eframe::WebLogger::init(log::LevelFilter::Debug).ok();
+impl App {
+    fn today(&self) -> NaiveDate {
+        Utc::now().with_timezone(&self.tz).date_naive()
+    }
+    async fn open(dir: PathBuf, auth: Option<Auth>) -> Result<Self> {
+        let pool = db::open(&dir).await?;
+        Ok(Self {
+            pool,
+            tz: env::var("JARVIS_TZ")
+                .unwrap_or_else(|_| "Asia/Shanghai".into())
+                .parse()?,
+            auth: auth.map(Arc::new),
+            token: uuid::Uuid::new_v4().to_string(),
+            writer: Default::default(),
+            demo: Default::default(),
+        })
+    }
+}
 
-    let web_options = eframe::WebOptions::default();
-
-    wasm_bindgen_futures::spawn_local(async {
-        let document = web_sys::window()
-            .expect("No window")
-            .document()
-            .expect("No document");
-
-        let canvas = document
-            .get_element_by_id("the_canvas_id")
-            .expect("Failed to find the_canvas_id")
-            .dyn_into::<web_sys::HtmlCanvasElement>()
-            .expect("the_canvas_id was not a HtmlCanvasElement");
-
-        let start_result = eframe::WebRunner::new()
-            .start(
-                canvas,
-                web_options,
-                Box::new(|cc| Ok(Box::new(jarvis::JarvisUI::new(cc)))),
-            )
-            .await;
-
-        // Remove the loading text and spinner:
-        if let Some(loading_text) = document.get_element_by_id("loading_text") {
-            match start_result {
-                Ok(_) => {
-                    loading_text.remove();
-                }
-                Err(e) => {
-                    loading_text.set_inner_html(
-                        "<p> The app has crashed. See the developer console for details. </p>",
-                    );
-                    panic!("Failed to start eframe: {e:?}");
-                }
-            }
-        }
-    });
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "jarvis=info".into()),
+        )
+        .init();
+    let production = match env::var("JARVIS_MODE").as_deref().unwrap_or("local") {
+        "serve" => true,
+        "local" => false,
+        _ => anyhow::bail!("invalid JARVIS_MODE"),
+    };
+    let auth = if production {
+        let owner = env::var("JARVIS_OWNER")?;
+        let origin = env::var("JARVIS_ORIGIN")?;
+        let proxy = env::var("JARVIS_PROXY_IP")?.parse()?;
+        ensure!(
+            !owner.trim().is_empty()
+                && origin.starts_with("https://")
+                && !origin[8..].contains('/')
+                && origin.len() > 8,
+            "Invalid Serve identity or origin"
+        );
+        Some(Auth {
+            owner,
+            proxy,
+            origin,
+            ssh: env::var("JARVIS_SSH").unwrap_or_else(|_| "jarvis@host.docker.internal".into()),
+        })
+    } else {
+        None
+    };
+    let port = env::var("JARVIS_PORT")
+        .unwrap_or_else(|_| "3100".into())
+        .parse::<u16>()?;
+    let addr = SocketAddr::from((
+        if production {
+            [0, 0, 0, 0]
+        } else {
+            [127, 0, 0, 1]
+        },
+        port,
+    ));
+    let dir = PathBuf::from(env::var("JARVIS_DATA").unwrap_or_else(|_| "data".into()));
+    let app = App::open(dir.clone(), auth).await?;
+    db::backups(app.pool.clone(), dir);
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    tracing::info!(%addr,production,"Jarvis ready");
+    axum::serve(
+        listener,
+        web::router(app).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
+    Ok(())
 }
