@@ -1,6 +1,8 @@
 mod db;
 mod finance;
+mod fnine;
 mod host;
+mod memos;
 mod planner;
 mod web;
 use anyhow::{Result, ensure};
@@ -22,6 +24,7 @@ struct App {
     token: String,
     writer: Arc<Mutex<()>>,
     demo: Arc<Mutex<host::Demo>>,
+    fnine: Option<Arc<fnine::Fnine>>,
 }
 
 struct Auth {
@@ -46,6 +49,7 @@ impl App {
             token: uuid::Uuid::new_v4().to_string(),
             writer: Default::default(),
             demo: Default::default(),
+            fnine: None,
         })
     }
 }
@@ -123,7 +127,17 @@ async fn main() -> Result<()> {
         port,
     ));
     let dir = PathBuf::from(env::var("JARVIS_DATA").unwrap_or_else(|_| "data".into()));
-    let app = App::open(dir.clone(), auth).await?;
+    let mut app = App::open(dir.clone(), auth).await?;
+    let origin = env::var("JARVIS_FNINE_ORIGIN").unwrap_or_else(|_| {
+        if production {
+            String::new()
+        } else {
+            "http://127.0.0.1:3000".into()
+        }
+    });
+    if !origin.is_empty() {
+        app.fnine = Some(Arc::new(fnine::Fnine::new(&origin, production)?));
+    }
     db::backups(app.pool.clone(), dir);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr,production,"Jarvis ready");
@@ -137,3 +151,5 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod finance_tests;
+#[cfg(test)]
+mod memo_tests;

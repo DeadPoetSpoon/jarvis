@@ -2,6 +2,7 @@
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const paths = {
+  memos: "M14 3H5v18h14V8zM14 3v6h5M9 12h6M9 16h4",
   finance: "M3 20V4M3 20h18M7 15l4-6 4 3 6-8",
   accounts: "M3 5h16v15H3zM14 10h7v5h-7zM3 5l12-3",
   budgets: "M12 3a9 9 0 1 0 9 9h-9zM15 3v6h6z",
@@ -9,6 +10,7 @@ const paths = {
   loans: "M4 7h16m-4-4 4 4-4 4M20 17H4l4-4m-4 4 4 4",
   transactions: "M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 13h6",
   today: "M3 10 12 3l9 7v10H3z M9 20v-7h6v7",
+  book: "M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15",
   tasks: "M9 5H4v15h16V5h-4 M9 3h6v4H9z M8 13l3 3 5-6",
   matrix: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   calendar: "M3 5h18v16H3z M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2",
@@ -37,6 +39,7 @@ const icon = (k) =>
   '"/></svg>';
 const pages = {
   today: "今日",
+  memos: "备忘录",
   tasks: "任务",
   matrix: "四象限",
   calendar: "日历",
@@ -163,7 +166,10 @@ async function api(path, body, method = body === undefined ? "GET" : "POST") {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const result = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(result.error || "请求失败 · " + r.status);
+  if (!r.ok)
+    throw Object.assign(Error(result.error || "请求失败 · " + r.status), {
+      status: r.status,
+    });
   return result;
 }
 function theme(dark) {
@@ -218,9 +224,19 @@ function render() {
     return;
   }
   switch (page) {
-    case "today":
+    case "today": {
+      const reading = $("#reading");
+      const memos = $("#homeMemos");
       view.innerHTML = home();
+      if (memos) $("#homeMemos").replaceWith(memos);
+      memoUI.home();
+      if (reading) $("#reading").replaceWith(reading);
+      else refreshReading();
       break;
+    }
+    case "memos":
+      memoUI.render();
+      return;
     case "tasks":
       view.innerHTML =
         heading("任务清单") +
@@ -344,6 +360,7 @@ function form(kind, id, body, removable = true) {
 async function submit(f) {
   const kind = f.dataset.kind,
     id = f.dataset.id;
+  if (kind === "reading") return connectReading(f);
   const values = new FormData(f),
     v = Object.fromEntries(values);
   v.id = kind === "devices" ? id : +id;
@@ -392,9 +409,21 @@ async function submit(f) {
   toast("已保存");
 }
 async function handle(act, id, b) {
+  if (act.startsWith("memo")) return memoUI.action(act, id, b);
+  if (act === "installApp") return installation.prompt();
   const [key, value] = id.split("@");
   if (act.startsWith("f")) return financialAction(act, id, b);
   switch (act) {
+    case "readingRefresh":
+      return refreshReading();
+    case "readingConnect":
+      return readingLogin();
+    case "readingDisconnect":
+      await api("fnine/logout", {});
+      readingConnected = false;
+      dialog.close();
+      toast("已断开 FNine 连接");
+      return refreshReading();
     case "snapshot": {
       const x = JSON.parse(data.history.find((h) => h.id === +id).snapshot);
       modal(
@@ -456,6 +485,8 @@ async function handle(act, id, b) {
           btn("task", icon("tasks") + "任务") +
           btn("event", icon("calendar") + "日程") +
           btn("fbook", icon("transactions") + "记一笔") +
+          btn("memoNew", icon("memos") + "写短句") +
+          btn("memoArticle", icon("edit") + "写文章") +
           "</div>",
       );
       break;
@@ -598,7 +629,11 @@ async function handle(act, id, b) {
           esc(data.timezone) +
           "</span>" +
           btn("theme", "切换明暗主题", "", "link") +
-          "</div><hr><h3>最近操作</h3>" +
+          "</div>" +
+          readingSettings() +
+          installation.settings() +
+          "<hr><h3>草稿保护</h3><small>未提交的文字会以明文暂存在当前浏览器，服务器确认保存后清除。请在受信任的设备上使用。</small>" +
+          "<hr><h3>最近操作</h3>" +
           logs
             .map(
               (l) =>
@@ -699,9 +734,11 @@ document.addEventListener("drop", (e) => {
     change(id, "move", { quadrant: +q.dataset.quad }).catch(report);
 });
 function route() {
-  page = Object.hasOwn(pages, location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "today";
+  const key = location.hash.startsWith("#memos/")
+    ? "memos"
+    : location.hash.slice(1);
+  page = Object.hasOwn(pages, key) ? key : "today";
+  memoUI.leave(page);
   dialog.close();
   window.scrollTo(0, 0);
   render();
@@ -709,7 +746,7 @@ function route() {
 }
 $$("[data-icon]").forEach((e) => (e.outerHTML = icon(e.dataset.icon)));
 const groups = {
-  个人事务: ["today", "tasks", "matrix", "calendar", "history"],
+  个人事务: ["today", "memos", "tasks", "matrix", "calendar", "history"],
   个人财务: Object.keys(financePages),
   家庭服务: ["containers", "devices"],
   管理: ["categories"],
@@ -721,7 +758,7 @@ $("#nav").innerHTML = Object.entries(groups)
       name +
       '" ' +
       (localStorage.getItem("group:" + name) !== "closed" ||
-      keys.includes(location.hash.slice(1))
+      keys.includes(location.hash.slice(1).split("/")[0])
         ? "open"
         : "") +
       "><summary>" +
@@ -758,7 +795,7 @@ setInterval(() => {
       !dialog.open &&
       !document.activeElement.matches("input,select,textarea") &&
       !page.match(
-        /^(finance|accounts|subscriptions|budgets|loans|transactions|containers|devices)$/,
+        /^(memos|finance|accounts|subscriptions|budgets|loans|transactions|containers|devices)$/,
       )
     )
       load().catch(report);

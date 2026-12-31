@@ -127,6 +127,7 @@ docker run -d --name jarvis --label jarvis.self=1 --restart unless-stopped \
     --network jarvis-private --ip 172.29.51.2 --add-host host.docker.internal:172.29.51.1 \
     -p 127.0.0.1:3100:3100 --cap-drop ALL --security-opt no-new-privileges \
     -e JARVIS_OWNER="$JARVIS_OWNER" -e JARVIS_ORIGIN="$JARVIS_ORIGIN" \
+    -e JARVIS_FNINE_ORIGIN="${JARVIS_FNINE_ORIGIN:-}" \
     -e JARVIS_PROXY_IP=172.29.51.1 -e JARVIS_SSH="$(id -un)@host.docker.internal" \
     --mount type=bind,src=/etc/jarvis/key,dst=/run/jarvis/key,readonly \
     --mount type=bind,src=/etc/jarvis/known_hosts,dst=/run/jarvis/known_hosts,readonly \

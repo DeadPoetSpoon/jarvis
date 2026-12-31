@@ -7,3 +7,4 @@ scripts/jarvis-host text eol=lf
 *.py text eol=lf
 *.mjs text eol=lf
 static/echarts.min.js -diff
+static/markdown-it.min.js -diff

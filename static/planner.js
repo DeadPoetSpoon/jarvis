@@ -222,6 +222,8 @@ function home() {
       ib("event", "plus", "添加日程"),
     ) +
     "</div>" +
+    '<article id="homeMemos"></article>' +
+    '<article id="reading"></article>' +
     card(
       "devices",
       "设备概览",

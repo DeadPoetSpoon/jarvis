@@ -11,6 +11,32 @@
 - 查询时补算漏做记录，保留最近一次待办。完成或跳过后等待下一次执行。撤销旧记录时若已有后续实例，旧记录归入漏做。规则编辑作用于整个系列，保留已有历史。
 - 「类别与标签」支持两级分类、模块范围、标签合并及跨模块查询。删除类别会保留原事项。历史记录中可撤销完成和跳过。
 
+## 备忘录
+
+- 「今日」的备忘录卡片可直接输入多行短句，按 `Ctrl + Enter` 保存。默认展示最近更新的 5 条，展开可看全部。打开「…」可复制、归档、删除或扩写为文章。扩写保留原记录和创建时间，首页随即移除该短句。
+- 顶栏「新建」可从任何页面写短句或文章。在「备忘录」切换短句、文章和已归档，按标题或正文搜索。归档可以恢复，删除需确认。
+- 文章支持 Markdown，标题可空。点击「大纲」跳转到对应标题，点击「预览」查看排版，按 Esc 退出专注模式。「…」可复制全文或下载 UTF-8 Markdown 文件。续写位置保存在当前浏览器。项目随附 markdown-it 15.3.0，按需加载，预览不执行原始 HTML，不加载图片。
+- 停笔 1 秒后自动保存文章，也可按 `Ctrl + S`。短句需要主动保存。临时断网时可继续编辑，恢复连接后重试提交。若服务重启使页面验证失效，刷新后用顶部的「本机草稿待恢复」找回内容。遇到版本冲突可另存为新稿，原稿保留在服务器。
+- 未提交的文字以明文保存在当前浏览器的 IndexedDB 中，提交成功后清除。只在受信任的设备上使用。清理站点数据或卸载应用前先确认已保存。服务端备忘录与其他 SQLite 数据一起备份。
+
+接口位于 `/api/v1/memos`。GET 支持 `kind=short|article`、`archived`（默认 false）、`q`、`limit` 和 `offset`，返回 `items`、`more`。列表中的文章正文只含前 160 个字符，完整内容用 GET `/api/v1/memos/{id}` 获取。POST 提交客户端生成的 UUID `id`、`kind`、`title`、`body`、`word_count`、`archived` 和 `revision`（新建为 0），返回 ID 和新版本。短句请求上限 128 KiB，文章 2 MiB。DELETE `/api/v1/memos/{id}?revision=版本号` 删除。写入和删除遇到版本冲突返回 409。
+
+## 在 Microsoft Edge 安装 Jarvis
+
+1. 连接 Tailscale，用 Edge 普通窗口打开自己的 Jarvis HTTPS 地址。进入「设置 → 安装 Jarvis」，或点击地址栏的安装图标。若未显示按钮，打开 Edge 的「… → 更多工具 → 应用」，选择安装当前站点。
+2. 确认安装，选择在独立窗口中打开。可在安装后的提示中固定到任务栏，或右键任务栏上的 Jarvis 图标固定。启动时进入「今日」。
+3. 在 Edge 地址栏打开 `edge://apps`，找到 Jarvis 进入详情，可管理或卸载应用。
+
+应用启动仍需能访问 Jarvis。未注册离线缓存服务，不会为离线使用保存工作台、财务、设备页面或身份信息。
+
+## FNine 阅读
+
+「今日 → 正在阅读」显示在读总数和最近手动保存进度的 3 本书。点击封面或书名查看详情，点击「继续阅读」打开 FNine 的上次保存位置。百分比表示章内进度。切回 Jarvis 标签页会自动刷新，也可以点击卡片右上方的刷新按钮。「FNine 书架」可查看全部在读书籍。
+
+1. 先在 FNine 完成初始设置。本地开发默认连接 `http://127.0.0.1:3000`，可用 `JARVIS_FNINE_ORIGIN` 指定其他地址。正式环境需显式指定 Jarvis 容器和浏览器都能访问的 FNine HTTPS 地址，不带路径或查询参数。
+2. 在 Jarvis 主页点「连接 FNine」，输入成员 ID 和 PIN。初始管理员 ID 为 `owner`，无 PIN 的成员可留空 PIN。Jarvis 通过 FNine 的登录表单建立独立会话，仅在服务端内存中保留会话，不保存 PIN。连接由这个单用户 Jarvis 的所有设备共享，可在「设置」中断开。任一服务重启或会话失效后需要重新连接。
+3. 浏览器打开 FNine 时请登录同一成员，否则看到的阅读位置可能不同。Jarvis 只读取书架、目录、进度和封面，不会更改阅读记录。
+
 ## 个人财务
 
 顶部「新建 → 记一笔」可在任意页面使用。预算页可按月切换、直接选月或返回本月。选中日历日期可查看该日已完成的任务，月历格子与四象限隐藏已完成实例。
@@ -35,7 +61,8 @@
 sh scripts/install-host.sh
 export JARVIS_OWNER='your-login@example.com'
 export JARVIS_ORIGIN='https://jarvis.example.ts.net'
-sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.2.1
+export JARVIS_FNINE_ORIGIN='https://fnine.example.ts.net'  # 可选，使用自己的 FNine 地址
+sh scripts/deploy.sh ghcr.io/deadpoetspoon/jarvis:0.3.0
 sudo tailscale serve --bg --service=svc:jarvis --https=443 http://127.0.0.1:3100
 tailscale serve status
 ```
@@ -54,7 +81,7 @@ tailscale serve status
 以下命令仅用于从本机 Yuvomi 2.98.0 首次导入。将 1 换为目标管理员 ID，导入期间暂停在 Yuvomi 中录入。日常升级不要设置 YUVOMI_UID。
 
 ```sh
-image=ghcr.io/deadpoetspoon/jarvis:0.2.1
+image=ghcr.io/deadpoetspoon/jarvis:0.3.0
 JARVIS_TRIAL_ONLY=1 YUVOMI_UID=1 sh scripts/deploy.sh "$image"
 # 检查 trial-report 中的 reconciled 后再正式切换
 YUVOMI_UID=1 sh scripts/deploy.sh "$image"
@@ -89,7 +116,7 @@ Jarvis 镜像内置 Docker HEALTHCHECK，每 30 秒调用一次 `jarvis healthch
 ## 检查与发布
 
 - `cargo fmt --all -- --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`。
-- 浏览器测试依赖 Playwright 和 Chromium，使用独立空白开发数据库启动服务，端口 3101，依次运行 `node tests/browser.cjs` 和 `node tests/finance.cjs`。仅在模拟环境运行。
+- 浏览器测试依赖 Playwright 和 Chromium，使用独立空白开发数据库启动服务，端口 3101，依次运行 `node tests/browser.cjs`、`node tests/finance.cjs` 和 `node tests/memos.cjs`。仅在模拟环境运行。
 - Linux 主机准备 alpine:3.22 镜像后执行 `python3 tests/host-smoke.py`，创建临时独立和 Compose 容器测试替换及回退，使用模拟的 Tailscale 回调。
 - master 推送和 PR 自动检查。推送 vX.Y.Z 标签触发双架构原生构建、冒烟验证及 GHCR 发布。镜像标签包含 X.Y.Z 和 latest。
 

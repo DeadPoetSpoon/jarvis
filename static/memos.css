@@ -1,0 +1,241 @@
+#draftBanner {
+  margin-bottom: 12px;
+}
+#homeMemos .head,
+.memoFilter {
+  margin-bottom: 15px;
+}
+#memoRoot .heading {
+  margin-bottom: 22px;
+}
+.memoFilter input[type="search"] {
+  max-width: 340px;
+  margin: 0;
+}
+.memoForm textarea {
+  margin: 0;
+  width: 100%;
+  max-height: 40vh;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 46px;
+}
+.memoPopup textarea {
+  min-height: 170px;
+  margin-bottom: 12px;
+}
+.memoPopup .row {
+  justify-content: flex-end;
+}
+.memoStatus:not(:empty) {
+  margin: 8px 0;
+}
+.memoLine {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.memoLine:last-child {
+  border: none;
+  padding-bottom: 0;
+}
+.memoLine .memoOpen {
+  display: block;
+  text-align: left;
+  padding: 7px 8px;
+  overflow-wrap: anywhere;
+}
+.memoLine strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.memoLine small {
+  flex-shrink: 0;
+}
+.memoSnippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: 450;
+}
+.memoOpen strong + .memoSnippet {
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin: 5px 0;
+  white-space: normal;
+}
+.memoLine .memoOpen:not(:has(strong)) {
+  padding-left: 3px;
+}
+#memoRoot [hidden],
+#homeMemos [hidden],
+#panel [hidden],
+#draftBanner[hidden] {
+  display: none;
+}
+.writer {
+  padding: 0 22px 14px;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 114px);
+  min-height: 360px;
+}
+body:has(.writer) > main {
+  padding-bottom: 0;
+}
+.writeTools {
+  border-bottom: 1px solid var(--edge);
+  padding: 10px 0;
+  gap: 4px;
+}
+.writeTools button,
+.writeTools a {
+  font-size: 0.9rem;
+  color: var(--accent);
+  padding: 7px 9px;
+  border-radius: 7px;
+}
+#writeState {
+  margin-left: 14px;
+}
+#writeOutline {
+  max-height: 22vh;
+  overflow: auto;
+  color: var(--muted);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge);
+}
+#writeOutline button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding-block: 3px;
+}
+.pageText {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#writeTitle,
+#writeBody,
+#writePreview,
+.writeMeasure {
+  color: var(--ink);
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  line-height: 1.9;
+  font: 450 18px/1.9 var(--pico-font-family);
+  overflow-wrap: anywhere;
+}
+#writeTitle {
+  font-size: 1.65rem;
+  font-weight: 640;
+  flex-shrink: 0;
+  margin: 20px 0 12px;
+  height: 2em;
+}
+#writeBody,
+#writePreview {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  outline: none;
+}
+.writeMeasure {
+  position: fixed;
+  visibility: hidden;
+  white-space: pre-wrap;
+  top: 0;
+}
+#writePreview {
+  position: relative;
+}
+#writePreview :is(h1, h2, h3, h4, h5, h6, p, ol, ul, blockquote, pre, table) {
+  margin: 0 0 1em;
+  color: inherit;
+  display: block;
+  overflow-wrap: anywhere;
+}
+#writePreview :is(p, li, blockquote, a) {
+  font: inherit;
+}
+#writePreview a {
+  color: var(--accent);
+  display: inline;
+  text-decoration: underline;
+}
+#writePreview table,
+#writePreview pre {
+  overflow: auto;
+}
+#wordCount {
+  text-align: right;
+  padding-top: 10px;
+}
+body.writingFocus :is(#side, main > header, #draftBanner, #shade) {
+  display: none;
+}
+body.writingFocus > main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+body.writingFocus .writer {
+  height: 100dvh;
+  border-radius: 0;
+  border: none;
+}
+@media (max-width: 720px) {
+  .writer {
+    padding: 0 12px 10px;
+    height: calc(100dvh - 92px);
+  }
+  .writeTools {
+    justify-content: flex-start;
+  }
+  .writeTools button,
+  .writeTools a {
+    padding: 5px 6px;
+  }
+  #writeState {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0 6px;
+  }
+  #writeTitle {
+    margin: 12px 0 8px;
+    font-size: 1.4rem;
+  }
+  #memoRoot .heading {
+    flex-wrap: wrap;
+  }
+  .memoFilter input[type="search"] {
+    max-width: none;
+  }
+  .memoLine > small {
+    max-width: 68px;
+    font-size: 0.76rem;
+  }
+  .memoForm .primary {
+    padding: 10px 12px;
+  }
+  .choices.createMenu {
+    gap: 6px;
+  }
+  .createMenu button {
+    padding: 8px 2px;
+  }
+}

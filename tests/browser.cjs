@@ -24,8 +24,45 @@ const assert = require("node:assert/strict");
     const nav = (k) => click('#nav a[href="#' + k + '"]');
     const has = (s) => page.waitForSelector(s);
     const title = "回归测试 " + Date.now();
+    const readingPath = "**/api/v1/fnine/reading";
+    const book = {
+      id: "0e04559c-c301-41b2-961e-25d9ad0eadf3",
+      title: "书名 <测试>",
+      author: "作者",
+      progress: {
+        chapter: "序章",
+        position: 0.42,
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    };
+    let shelf = { status: "ready", total: 1, books: [book] };
+    await page.route(readingPath, (route) => route.fulfill({ json: shelf }));
+    await page.route("**/api/v1/fnine/covers/*", (route) =>
+      route.fulfill({ status: 404 }),
+    );
     await page.goto(origin);
     await has(".hero");
+    await has("#reading .resume");
+    assert.equal(await page.locator(".book-title").innerText(), book.title);
+    assert.equal(
+      await page.locator("#reading progress").getAttribute("value"),
+      "0.42",
+    );
+    assert.match(await page.locator(".chapter").innerText(), /章内 42%/);
+    const resume = new URL(await page.locator(".resume").getAttribute("href"));
+    assert.equal(resume.pathname, "/book/" + book.id + "/read");
+    await page.waitForSelector(".jacket img", { state: "detached" });
+    await has(".jacket span");
+    shelf = { status: "ready", total: 0, books: [] };
+    await act("readingRefresh");
+    await page.getByText(/还没有在读的书/).waitFor();
+    shelf = { status: "expired" };
+    await act("readingRefresh");
+    await act("readingConnect");
+    assert.equal(await page.inputValue("[name=member_id]"), "owner");
+    await act("close");
+    await page.unroute(readingPath);
+    await page.unroute("**/api/v1/fnine/covers/*");
     await nav("categories");
     await act("category");
     await fill("name", title);

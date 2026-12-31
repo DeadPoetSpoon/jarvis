@@ -1,4 +1,4 @@
-use crate::{App, host, planner};
+use crate::{App, fnine, host, memos, planner};
 use askama::Template;
 use axum::{
     Json, Router,
@@ -15,6 +15,9 @@ pub type Api<T> = Result<T, Error>;
 #[derive(Debug)]
 pub struct Error(StatusCode, String);
 impl Error {
+    pub fn conflict() -> Self {
+        Self(StatusCode::CONFLICT, "备忘录已在其他位置更改或删除".into())
+    }
     pub fn bad(s: &str) -> Self {
         Self(StatusCode::BAD_REQUEST, s.into())
     }
@@ -51,12 +54,18 @@ pub fn check(ok: bool, msg: &str) -> Api<()> {
 #[template(path = "index.html")]
 struct Index {
     token: String,
+    fnine_origin: String,
     local: bool,
     date: String,
 }
 async fn index(State(a): State<App>) -> Response {
     let page = Index {
         token: a.token.clone(),
+        fnine_origin: a
+            .fnine
+            .as_ref()
+            .map(|f| f.origin.clone())
+            .unwrap_or_default(),
         local: a.auth.is_none(),
         date: a.today().format("%Y 年 %-m 月 %-d 日").to_string(),
     };
@@ -131,6 +140,17 @@ pub fn router(a: App) -> Router {
             get(crate::finance::read).post(crate::finance::write),
         )
         .route("/planner", get(planner::list))
+        .route(
+            "/memos",
+            get(memos::list)
+                .post(memos::save)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route("/memos/{id}", get(memos::detail).delete(memos::remove))
+        .route("/fnine/reading", get(fnine::reading))
+        .route("/fnine/covers/{id}", get(fnine::cover))
+        .route("/fnine/login", post(fnine::login))
+        .route("/fnine/logout", post(fnine::logout))
         .route("/categories", post(planner::category))
         .route("/{resource}", post(planner::save))
         .route("/{resource}/{id}", axum::routing::delete(planner::remove))

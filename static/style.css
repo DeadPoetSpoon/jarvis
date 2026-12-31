@@ -866,3 +866,146 @@ button[data-do="done"][type="button"] {
     background-position: right -73px bottom;
   }
 }
+
+/* FNine */
+#reading {
+  container-type: inline-size;
+}
+.reading-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 22px 28px;
+}
+.reading-book {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.jacket {
+  --cloth: #3f5384;
+  position: relative;
+  width: 88px;
+  aspect-ratio: 2 / 3;
+  flex: none;
+  overflow: hidden;
+  justify-content: center;
+  color: white;
+  border-radius: 3px 7px 7px 3px;
+  box-shadow: 0 3px 7px #16234024;
+  background: radial-gradient(circle at 76% 96%, #ffffff30 32%, transparent 33%),
+    radial-gradient(circle at 20% 120%, #ffffff26 40%, transparent 41%), var(--cloth);
+}
+.reading-book:nth-child(2) .jacket {
+  --cloth: #416e68;
+}
+.reading-book:nth-child(3) .jacket {
+  --cloth: #985637;
+}
+.jacket::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0003, #fff2 4%, #0002 6%, transparent 9%);
+}
+.jacket img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.jacket span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  width: 75%;
+  font: 600 0.85rem/1.45 Georgia, "SimSun", serif;
+  text-align: center;
+  color: white;
+}
+.reading-book .book-title,
+.reading-book small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-title {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.chapter {
+  margin: 12px 0 5px;
+}
+.chapter small:last-child {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.reading-book progress {
+  display: block;
+  height: 5px;
+  margin: 0;
+  --pico-progress-background-color: var(--edge);
+  --pico-progress-color: var(--accent);
+}
+.reading-book .grow {
+  container-type: inline-size;
+}
+.resume-row {
+  margin-top: 11px;
+}
+.resume {
+  font-size: 0.9rem;
+  font-weight: 600;
+  gap: 4px;
+  color: var(--accent);
+}
+.resume .ico {
+  width: 15px;
+}
+@container (max-width: 300px) {
+  .resume-row small {
+    display: none;
+  }
+}
+@container (min-width: 655px) and (max-width: 820px) {
+  .reading-list:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .reading-book {
+    gap: 10px;
+  }
+  .jacket {
+    width: 72px;
+  }
+}
+@container (max-width: 654px) {
+  .reading-list:has(> :nth-child(3)) {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 360px) {
+  main > header [data-do="new"] .ico {
+    display: none;
+  }
+  #stamp {
+    white-space: normal;
+  }
+}
+@container (max-width: 320px) {
+  .reading-book {
+    gap: 12px;
+  }
+  .jacket {
+    width: 76px;
+  }
+  #reading .head,
+  #reading h3,
+  #reading .head .row {
+    gap: 4px;
+  }
+}

@@ -4,11 +4,20 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Jarvis · 今日</title>
 <meta name="csrf" content="{{ token }}">
+<meta name="fnine-origin" content="{{ fnine_origin }}">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#505cae">
 <link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/pico.min.css"><link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/finance.css">
+<link rel="stylesheet" href="/static/memos.css">
+<script src="/static/install.js" defer></script>
+<script src="/static/drafts.js" defer></script>
+<script src="/static/memos.js" defer></script>
+<script src="/static/writer.js" defer></script>
 <script src="/static/finance.js" defer></script>
 <script src="/static/finance-forms.js" defer></script>
 <script src="/static/planner.js" defer></script>
+<script src="/static/reading.js" defer></script>
 <script src="/static/hardware.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
@@ -24,6 +33,7 @@
 <header><button data-do="menu" class="mobile" aria-label="菜单"><i data-icon="menu"></i></button>
 <span id="stamp">{{ date }}</span><span class="grow"></span><button id="theme" data-do="theme" aria-label="切换明暗主题"><i data-icon="moon"></i></button>
 <button class="primary" data-do="new"><i data-icon="plus"></i>新建</button></header>
+<div id="draftBanner" hidden></div>
 <div id="view" aria-live="polite"><article aria-busy="true">正在加载工作台</article></div>
 </main>
 <datalist id="known-tags"></datalist>

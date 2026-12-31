@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Jarvis",
+  "short_name": "Jarvis",
+  "lang": "zh-CN",
+  "start_url": "/#today",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#505cae",
+  "background_color": "#f7f8fb",
+  "icons": [
+    {"src": "/static/jarvis-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/jarvis-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
